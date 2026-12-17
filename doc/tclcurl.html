@@ -520,6 +520,16 @@ used together with the older <strong>-userpwd</strong> option.</p>
 <p>Pass a string containing the password to use for the transfer.</p>
 <p>This option should be used together with <strong>-username</strong>.</p>
 </dd>
+<dt><strong>-xoauth2bearer</strong></dt>
+<dd>
+<p>Pass an OAuth 2.0 access token, without the <code>Bearer</code> prefix. For HTTP,
+also select <strong>-httpauth bearer</strong>. Libcurl copies the token string; setting
+this option again replaces the previous token.</p>
+<p>For IMAP, LDAP, POP3, and SMTP authentication, also set <strong>-username</strong> to
+the user associated with the token. Protocol support depends on the
+linked libcurl build. The application must obtain and renew the token;
+this option only supplies it to libcurl.</p>
+</dd>
 <dt><strong>-proxyusername</strong></dt>
 <dd>
 <p>Pass a string containing the user name to use for the transfer while
@@ -551,6 +561,11 @@ the user name and password over the network in plain text.
 <dd>
   HTTP Digest authentication. Over public networks, this is generally
 more secure than Basic authentication.
+</dd>
+<dt><code>bearer</code></dt>
+<dd>
+  HTTP Bearer authentication using the token supplied with
+<strong>-xoauth2bearer</strong>. This method is not supported by <strong>-proxyauth</strong>.
 </dd>
 <dt><code>digestie</code></dt>
 <dd>
@@ -634,7 +649,8 @@ To enable this option build tclcurl with &#8211;with-deprecated-code=v8.22.0</p>
 proxy authentication. For some methods, this causes an extra network
 round trip. Set the actual user name and password with
 <strong>-proxyuserpwd</strong>.</p>
-<p>The methods are those listed above for the <strong>httpauth</strong> option. As of this
+<p>The methods are those listed above for the <strong>httpauth</strong> option, except
+<code>bearer</code>. As of this
 writing, only Basic and NTLM work.</p>
 </dd>
 </dl>

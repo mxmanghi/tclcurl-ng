@@ -544,6 +544,16 @@ default with **curlHandle reset**.
 
     This option should be used together with **-username**.
 
+**-xoauth2bearer**
+:   Pass an OAuth 2.0 access token, without the `Bearer ` prefix. For HTTP,
+    also select **-httpauth bearer**. Libcurl copies the token string; setting
+    this option again replaces the previous token.
+
+    For IMAP, LDAP, POP3, and SMTP authentication, also set **-username** to
+    the user associated with the token. Protocol support depends on the
+    linked libcurl build. The application must obtain and renew the token;
+    this option only supplies it to libcurl.
+
 **-proxyusername**
 :   Pass a string containing the user name to use for the transfer while
     connecting to the proxy.
@@ -572,6 +582,10 @@ default with **curlHandle reset**.
     `digest`
     :   HTTP Digest authentication. Over public networks, this is generally
         more secure than Basic authentication.
+
+    `bearer`
+    :   HTTP Bearer authentication using the token supplied with
+        **-xoauth2bearer**. This method is not supported by **-proxyauth**.
 
     `digestie`
     :   HTTP Digest authentication with an Internet Explorer-specific variant.
@@ -643,7 +657,8 @@ default with **curlHandle reset**.
     round trip. Set the actual user name and password with
     **-proxyuserpwd**.
 
-    The methods are those listed above for the **httpauth** option. As of this
+    The methods are those listed above for the **httpauth** option, except
+    `bearer`. As of this
     writing, only Basic and NTLM work.
 
 # HTTP OPTIONS

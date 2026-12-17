@@ -14,6 +14,7 @@
 # under the direction and review of Massimo Manghi
 
 package require tcltest
+package require json
 namespace import ::tcltest::*
 
 source [file join [file dirname [file normalize [info script]]] support.tcl]
@@ -97,5 +98,97 @@ test auth-1.5 {-httpauth basic works together with explicit credentials} -constr
              [dict get $response user]
     }
 } -result {0 200 ok testuser}
+
+# These tests use libcurl's native Bearer options, not a custom Authorization
+# header, so they exercise the binding as well as the local OAuth fixtures.
+test auth-2.1 {Bearer authentication is rejected for proxies} -body {
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -xoauth2bearer test-access-token -httpauth bearer
+        catch {$handle configure -proxyauth bearer} message
+        set message
+    }
+} -result {Bearer authentication is not supported for proxies}
+
+test auth-2.2 {token issuance returns a Bearer token as non-cacheable JSON} -constraints http_server -body {
+    set body {}
+    unset -nocomplain headers
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url issue_oauth_token] \
+                          -post 1 -postfields {} \
+                          -bodyvar body -headervar headers -noprogress 1
+        set rc [$handle perform]
+        set response [::json::json2dict $body]
+        list $rc [$handle getinfo responsecode] \
+             [dict get $response token_type] \
+             [expr {[string length [dict get $response access_token]] > 0}] \
+             $headers(Content-Type) $headers(Cache-Control) $headers(Pragma)
+    }
+} -result {0 200 Bearer 1 application/json no-store no-cache}
+
+test auth-2.3 {configure and setopt authenticate using the issued token} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url issue_oauth_token] \
+                          -bodyvar body -noprogress 1
+        $handle perform
+        set token [dict get [::json::json2dict $body] access_token]
+    }
+    set results {}
+    foreach command {configure setopt} {
+        set body {}
+        ::tclcurl::test::with_easy_handle handle {
+            $handle configure -url [::tclcurl::test::server::base_url oauth_check_token] \
+                              -bodyvar body -noprogress 1
+            if {$command eq "configure"} {
+                $handle configure -xoauth2bearer $token -httpauth bearer
+            } else {
+                $handle setopt CURLOPT_XOAUTH2_BEARER $token
+                $handle setopt CURLOPT_HTTPAUTH bearer
+            }
+            set rc [$handle perform]
+            set response [::tclcurl::test::parse_server_response $body]
+            lappend results [list $rc [$handle getinfo responsecode] [dict get $response auth]]
+        }
+    }
+    set results
+} -result {{0 200 ok} {0 200 ok}}
+
+test auth-2.4 {missing tokens receive a Bearer challenge} -constraints http_server -body {
+    set body {}
+    unset -nocomplain headers
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url oauth_check_token] \
+                          -httpauth bearer \
+                          -bodyvar body -headervar headers -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rc [$handle getinfo responsecode] [dict get $response auth] \
+             $headers(WWW-Authenticate)
+    }
+} -result {0 401 missing {Bearer realm="TclCurl Test"}}
+
+test auth-2.5 {an altered token is rejected and replacing it restores access} -constraints http_server -body {
+    set body {}
+    unset -nocomplain headers
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url issue_oauth_token] \
+                          -bodyvar body -noprogress 1
+        $handle perform
+        set token [dict get [::json::json2dict $body] access_token]
+        set body {}
+        $handle configure -url [::tclcurl::test::server::base_url oauth_check_token] \
+                          -xoauth2bearer "${token}-wrong" -httpauth bearer \
+                          -headervar headers
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        set denied [list $rc [$handle getinfo responsecode] [dict get $response auth] \
+                        $headers(WWW-Authenticate)]
+        set body {}
+        $handle configure -xoauth2bearer $token
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $denied [list $rc [$handle getinfo responsecode] [dict get $response auth]]
+    }
+} -result {{0 401 invalid {Bearer realm="TclCurl Test", error="invalid_token"}} {0 200 ok}}
 
 cleanupTests

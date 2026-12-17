@@ -1,14 +1,18 @@
+2026-12-16 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/curl_setopts.c: coherently use the right libcurl argument controlling
+	the protocol mask in TclCurl_HandleProtocolMask by calling SetoptChar
+
 2026-11-16 Massimo Manghi <massimo.manghi@rivetweb.org>
-    * packages/: Removed obsolete files in packages/ and ReadMe32.txt. Consolidate
-    at the same time still valid and useful information into README.md
+	* packages/: Removed obsolete files in packages/ and ReadMe32.txt. Consolidate
+	at the same time still valid and useful information into README.md
 
 2026-11-08 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* Release as tclcurl-ng 8.0.4
-    * configure.ac: Add macro CURL_PRE_8_22_0_DEPR
-    * generic/curl_setopts.[hc]: Add support for more deprecate code control (after
-    libcurl 8.22.0 dropped support of various TLS related options)
-    * doc/tclcurl.n.md.in: Documenting the macro to control inclusion of code
-    deprecated after 8.22.0
+	* configure.ac: Add macro CURL_PRE_8_22_0_DEPR
+	* generic/curl_setopts.[hc]: Add support for more deprecate code control (after
+	libcurl 8.22.0 dropped support of various TLS related options)
+	* doc/tclcurl.n.md.in: Documenting the macro to control inclusion of code
+	deprecated after 8.22.0
 
 2026-09-29 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* VERSION: bumping to version 8.0.4

@@ -10,7 +10,10 @@
 # for information on usage and redistribution of this file, and for the
 # complete disclaimer of warranties and limitation of liability.
 
-namespace eval ::tclwire {}
+namespace eval ::tclwire {
+    # Fixed fixture shared by token issuance and token verification routes.
+    variable test_oauth_access_token test-access-token
+}
 
 set ::tclwire::test_application_root \
     [file dirname [file dirname [file normalize [info script]]]]
@@ -209,6 +212,19 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                 /auth-basic {
                     return [my basic_auth_response $request]
                 }
+                /issue_oauth_token {
+                    return [dict create \
+                        status 200 reason OK \
+                        headers [list \
+                            "Content-Type: application/json" \
+                            "Cache-Control: no-store" \
+                            "Pragma: no-cache"] \
+                        body [format {{"access_token":"%s","token_type":"Bearer"}} \
+                            $::tclwire::test_oauth_access_token]]
+                }
+                /oauth_check_token {
+                    return [my oauth_check_token_response $request]
+                }
                 /request-inspect {
                     set request_body [my request_body $request]
                     set lines [list \
@@ -396,6 +412,31 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                 close $channel
             }
             return $path
+        }
+
+        method oauth_check_token_response {request} {
+            set authorization [$request header authorization]
+            set challenge {Bearer realm="TclCurl Test"}
+            set result missing
+
+            if {$authorization ne {}} {
+                set result invalid
+                if {[regexp -nocase {^Bearer +([^[:space:]]+)$} $authorization -> token] &&
+                        $token eq $::tclwire::test_oauth_access_token} {
+                    return [dict create \
+                        status 200 reason OK \
+                        headers [list "Content-Type: text/plain; charset=utf-8"] \
+                        body "auth=ok\n"]
+                }
+                append challenge {, error="invalid_token"}
+            }
+
+            return [dict create \
+                status 401 reason Unauthorized \
+                headers [list \
+                    "Content-Type: text/plain; charset=utf-8" \
+                    "WWW-Authenticate: $challenge"] \
+                body "auth=$result\n"]
         }
 
         method basic_auth_response {request} {
@@ -624,7 +665,7 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                     "Content-Type: multipart/byteranges; boundary=$boundary"]]
         }
 
-        unexport basic_auth_response byte_range_response emit_response \
+        unexport basic_auth_response oauth_check_token_response byte_range_response emit_response \
             escape_response_value multipart_inspection_lines multipart_part_body \
             multipart_part_storage read_binary_file redirect_response request_body \
             response_body_mode safe_response_key \

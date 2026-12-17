@@ -46,7 +46,7 @@ const static char *gssapidelegation[] = {
 };
 
 const static char *postredir[] = {
-    "301", "302", "all", (char *)NULL
+    "301", "302", "303", "all", (char *)NULL
 };
 
 const static char *sshauthtypes[] = {
@@ -71,7 +71,7 @@ const static char *ipresolve[] = {
 };
 
 const static char *httpAuthMethods[] = {
-    "basic", "digest", "digestie", "gssnegotiate", "ntlm", "any", "anysafe", "ntlmwb", (char *)NULL
+    "basic", "digest", "digestie", "gssnegotiate", "ntlm", "any", "anysafe", "ntlmwb", "bearer", (char *)NULL
 };
 
 const static char *proxyTypeTable[] = {
@@ -126,7 +126,7 @@ curlSetOptsTransfer(Tcl_Interp *interp,struct curlObjData *curlData,int objc,Tcl
         return TCL_ERROR;
     }
 
-    return  TclCurl_SetOpts(interp,curlData,objv[3],optionTableIndex);
+    return TclCurl_SetOpts (interp,curlData,objv[3],optionTableIndex);
 }
 
 /*
@@ -472,10 +472,7 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleCainfoBlob)
        int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpPost)
 
 #ifdef CURL_PRE_8_22_0_DEPR
-const static char *tlsauth[] = {
-    "none", "srp", (char *)NULL
-};
-
+const static char *tlsauth[] = { "none", "srp", (char *)NULL };
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleTlsAuthType)
 #endif
 
@@ -498,18 +495,18 @@ static const TclCurlOptionDef curlOptionDefs[] = {
  *
  * Parameter:
  *    interp: Pointer to the interpreter we are using.
- *    curlHandle: the curl handle for which the option is set.
+ *    curlHandle: The curl handle for which the option is set.
  *    objv: A pointer to the object where the data to set is stored.
  *    curlOptsIndex: The index of the option in the TclCurl option table.
  *
  * Results:
  *  A standard Tcl result.
+ *
  *----------------------------------------------------------------------
  */
 
 int
-TclCurl_SetOpts(Tcl_Interp *interp, struct curlObjData *curlData,
-                Tcl_Obj *const objv, int curlOptsIndex)
+TclCurl_SetOpts (Tcl_Interp *interp,struct curlObjData *curlData,Tcl_Obj *const objv,int curlOptsIndex)
 {
     if (curlOptsIndex < 0 || curlOptsIndex >= TCLCURLOPT_COUNT) {
         return TCL_ERROR;
@@ -526,18 +523,18 @@ TclCurl_SetOpts(Tcl_Interp *interp, struct curlObjData *curlData,
 }
 
 static int
-TclCurl_HandleSetoptChar(TclCurlOptsArgs *args)
+TclCurl_HandleSetoptChar (TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
-    if (SetoptChar(args->interp, curlHandle, args->def->curlOpt, args->curlOptsIndex, args->objv)) {
+    if (SetoptChar(args->interp,curlHandle,args->def->curlOpt,args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
     }
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleSetoptInt(TclCurlOptsArgs *args)
+TclCurl_HandleSetoptInt (TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
@@ -548,7 +545,7 @@ TclCurl_HandleSetoptInt(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSetoptLong(TclCurlOptsArgs *args)
+TclCurl_HandleSetoptLong (TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
@@ -559,7 +556,7 @@ TclCurl_HandleSetoptLong(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSetoptCurlOffT(TclCurlOptsArgs *args)
+TclCurl_HandleSetoptCurlOffT (TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
@@ -570,7 +567,7 @@ TclCurl_HandleSetoptCurlOffT(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandlePostFields(TclCurlOptsArgs *args)
+TclCurl_HandlePostFields (TclCurlOptsArgs *args)
 {
     Tcl_Free(args->curlData->postFields);
     args->curlData->postFields = curlstrdup(Tcl_GetString(args->objv));
@@ -578,7 +575,7 @@ TclCurl_HandlePostFields(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandlePostFieldSize(TclCurlOptsArgs *args)
+TclCurl_HandlePostFieldSize (TclCurlOptsArgs *args)
 {
     Tcl_WideInt wideNumber;
 
@@ -972,17 +969,16 @@ TclCurl_HandleWriteProc(TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
-    args->curlData->writeProc=curlstrdup(Tcl_GetString(args->objv));
+    args->curlData->writeProc = curlstrdup(Tcl_GetString(args->objv));
     if (args->curlData->outFlag) {
-        if (args->curlData->outHandle!=NULL) {
+        if (args->curlData->outHandle != NULL) {
             fclose(args->curlData->outHandle);
-            args->curlData->outHandle=NULL;
+            args->curlData->outHandle = NULL;
         }
         curl_easy_setopt(curlHandle,CURLOPT_WRITEDATA,NULL);
     }
-    args->curlData->outFlag=0;
-    if (curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,
-            curlWriteProcInvoke)) {
+    args->curlData->outFlag = 0;
+    if (curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,curlWriteProcInvoke)) {
         curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,NULL);
         return TCL_ERROR;
     }
@@ -1204,6 +1200,9 @@ TclCurl_HandleHttpAuth(TclCurlOptsArgs *args)
         case 7:
             longNumber=CURLAUTH_NTLM_WB;
             break;
+        case 8:
+            longNumber=CURLAUTH_BEARER;
+            break;
     }
     tmpObjPtr=Tcl_NewLongObj(longNumber);
     Tcl_IncrRefCount(tmpObjPtr);
@@ -1229,6 +1228,10 @@ TclCurl_HandleProxyAuth(TclCurlOptsArgs *args)
         return TCL_ERROR;
     }
     switch(proxyAuthMethodIndex) {
+        case 8:
+            Tcl_SetObjResult(args->interp,Tcl_NewStringObj(
+                "Bearer authentication is not supported for proxies",-1));
+            return TCL_ERROR;
         case 0:
             longNumber=CURLAUTH_BASIC;
             break;
@@ -1479,7 +1482,7 @@ TclCurl_HandlePostRedir(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleProtocolMask(TclCurlOptsArgs *args)
+TclCurl_HandleProtocolMask (TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
     Tcl_Obj **protocols;
@@ -1492,7 +1495,10 @@ TclCurl_HandleProtocolMask(TclCurlOptsArgs *args)
 
     tmpObjPtr = TclCurl_JoinList(protocols,protocols_c,",");
     Tcl_IncrRefCount(tmpObjPtr);
-    curl_easy_setopt(curlHandle,CURLOPT_PROTOCOLS_STR,Tcl_GetString(tmpObjPtr));
+    if (SetoptChar (args->interp,curlHandle,args->def->curlOpt,args->curlOptsIndex,tmpObjPtr)) {
+        Tcl_DecrRefCount(tmpObjPtr);
+        return TCL_ERROR;
+    }
     Tcl_DecrRefCount(tmpObjPtr);
 
     return TCL_OK;
@@ -1687,12 +1693,12 @@ TclCurl_HandleGssApiDelegation(TclCurlOptsArgs *args)
     }
     switch(gssApiDelegationIndex) {
         case 0:
-            longNumber=CURLGSSAPI_DELEGATION_FLAG;
+            longNumber = CURLGSSAPI_DELEGATION_FLAG;
             break;
         case 1:
-            longNumber=CURLGSSAPI_DELEGATION_POLICY_FLAG;
+            longNumber = CURLGSSAPI_DELEGATION_POLICY_FLAG;
     }
-    tmpObjPtr=Tcl_NewLongObj(longNumber);
+    tmpObjPtr = Tcl_NewLongObj(longNumber);
     Tcl_IncrRefCount(tmpObjPtr);
     if (SetoptLong(args->interp,curlHandle,CURLOPT_GSSAPI_DELEGATION,
                 args->curlOptsIndex,tmpObjPtr)) {

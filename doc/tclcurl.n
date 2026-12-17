@@ -539,6 +539,16 @@ Pass a string containing the password to use for the transfer.
 .IP
 This option should be used together with \fB-username\fR.
 .TP 3
+\fB-xoauth2bearer\fR
+Pass an OAuth 2.0 access token, without the \f(CRBearer\fR prefix. For HTTP,
+also select \fB-httpauth bearer\fR. Libcurl copies the token string; setting
+this option again replaces the previous token.
+.IP
+For IMAP, LDAP, POP3, and SMTP authentication, also set \fB-username\fR to
+the user associated with the token. Protocol support depends on the
+linked libcurl build. The application must obtain and renew the token;
+this option only supplies it to libcurl.
+.TP 3
 \fB-proxyusername\fR
 Pass a string containing the user name to use for the transfer while
 connecting to the proxy.
@@ -568,6 +578,10 @@ the user name and password over the network in plain text.
 \f(CRdigest\fR
 HTTP Digest authentication. Over public networks, this is generally
 more secure than Basic authentication.
+.TP 3
+\f(CRbearer\fR
+HTTP Bearer authentication using the token supplied with
+\fB-xoauth2bearer\fR. This method is not supported by \fB-proxyauth\fR.
 .TP 3
 \f(CRdigestie\fR
 HTTP Digest authentication with an Internet Explorer-specific variant.
@@ -644,7 +658,8 @@ proxy authentication. For some methods, this causes an extra network
 round trip. Set the actual user name and password with
 \fB-proxyuserpwd\fR.
 .IP
-The methods are those listed above for the \fBhttpauth\fR option. As of this
+The methods are those listed above for the \fBhttpauth\fR option, except
+\f(CRbearer\fR. As of this
 writing, only Basic and NTLM work.
 .SH HTTP OPTIONS
 .TP 3

@@ -94,7 +94,7 @@ curlGetShareDataFromToken(Tcl_Command token)
 {
     Tcl_CmdInfo info;
 
-    if ((token == NULL) || !Tcl_GetCommandInfoFromToken(token, &info)) {
+    if ((token == NULL) || !Tcl_GetCommandInfoFromToken(token,&info)) {
         return NULL;
     }
 
@@ -315,11 +315,11 @@ curlObjCmd (ClientData clientData, Tcl_Interp *interp,
     int                    tableIndex;
 
     if (objc<2) {
-        Tcl_WrongNumArgs(interp,1,objv,"option arg ?arg?");
+        Tcl_WrongNumArgs (interp,1,objv,"option arg ?arg?");
         return TCL_ERROR;
     }
-    if (Tcl_GetIndexFromObj(interp, objv[1], commandTable, "option",
-            TCL_EXACT,&tableIndex)==TCL_ERROR) {
+    if (Tcl_GetIndexFromObj 
+            (interp,objv[1],commandTable,"option",TCL_EXACT,&tableIndex) == TCL_ERROR) {
         return TCL_ERROR;
     }
 
@@ -772,11 +772,11 @@ curlProgressCallback(void *clientData,curl_off_t dltotal,curl_off_t dlnow,
 size_t
 curlWriteProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
     register int realsize = size * nmemb;
-    struct curlObjData  *curlData = (struct curlObjData *)curlDataPtr;
+    struct curlObjData* curlData = (struct curlObjData *)curlDataPtr;
     register int        curl_retcode;
     int                 code;
     int                 cmd_list_size;
-    const char        **argvPtr;
+    const char**        argvPtr;
     Tcl_Size            argcPtr;
     Tcl_Obj**           objList;
     int                 i;
