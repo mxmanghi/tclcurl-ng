@@ -167,19 +167,18 @@ TclCurl_ResetFormArray(struct curl_forms *formArray) {
     Tcl_Free((char *)formArray);
 }
 #else
-void
-TclCurl_ResetPostData(struct curlObjData *curlDataPtr) {
+void TclCurl_ResetPostData(struct curlObjData *curlDataPtr) {
     Tcl_Free(curlDataPtr->postFields);
     curlDataPtr->postFields = NULL;
     curlDataPtr->postFieldSize = -1;
     curl_easy_setopt(curlDataPtr->curl,CURLOPT_COPYPOSTFIELDS,NULL);
     curl_easy_setopt(curlDataPtr->curl,CURLOPT_POSTFIELDSIZE_LARGE,(curl_off_t)-1);
 
+    curl_easy_setopt(curlDataPtr->curl,CURLOPT_MIMEPOST,NULL);
     if (curlDataPtr->mime != NULL) {
         curl_mime_free(curlDataPtr->mime);
         curlDataPtr->mime = NULL;
     }
-    curl_easy_setopt(curlDataPtr->curl,CURLOPT_MIMEPOST,NULL);
 }
 #endif
 
@@ -202,7 +201,14 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
     int             curlTableIndex;
     int             arg_p = 0;
 
-    if (Tcl_ListObjGetElements(coa->interp,coa->objv,&post_data_numel,&httpPostData) == TCL_ERROR) {
+    if (Tcl_ListObjGetElements(coa->interp,coa->objv,&post_data_numel,&httpPostData) != TCL_OK) {
+        TclCurl_ResetPostData(coa->curlData);
+        return TCL_ERROR;
+    }
+
+    if ((post_data_numel % 2) != 0) {
+        curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"-httppost argument must a be a list with even size");
+        TclCurl_ResetPostData(coa->curlData);
         return TCL_ERROR;
     }
 
@@ -210,20 +216,28 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
         coa->curlData->mime = curl_mime_init(coa->curlData->curl);
         if (coa->curlData->mime == NULL) {
             curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"Could not initialize MIME data");
+            TclCurl_ResetPostData(coa->curlData);
             return TCL_ERROR;
         }
     }
     part = curl_mime_addpart(coa->curlData->mime);
     if (part == NULL) {
         curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"Could not append MIME part");
+        TclCurl_ResetPostData(coa->curlData);
         return TCL_ERROR;
     }
 
     while (arg_p < post_data_numel)
     {
-        if (Tcl_GetIndexFromObj(coa->interp,httpPostData[arg_p],curlFormTable,
-                "CURLFORM option",TCL_EXACT,&curlTableIndex) == TCL_ERROR) {
-            /* TODO: add meaningful error information */
+        /*  For consistence we assign an initial successful code
+            to calls to libcurl. This code is checked before
+            returning so to have a single handling of errors and
+            have more streamlined code */
+
+        CURLcode curlcode = CURLE_OK;
+        if (Tcl_GetIndexFromObj(coa->interp,httpPostData[arg_p],curlFormTable,"CURLFORM option",
+                                TCL_EXACT,&curlTableIndex) == TCL_ERROR) {
+            TclCurl_ResetPostData(coa->curlData);
             return TCL_ERROR;
         }
 
@@ -232,7 +246,7 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
             {
                 Tcl_Size data_l;
 
-                curl_mime_name(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
+                curlcode = curl_mime_name(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
                 break;
             }
             case CONTENTS_HTTP_OPT:
@@ -244,40 +258,47 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
                 tmpStr = Tcl_GetStringFromObj(httpPostData[++arg_p],&buffer_l);
                 if (TclCurl_TclSize2SizeT(buffer_l,&buffer_size) == 0) {
                     curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"Inconsistent buffer size");
+                    TclCurl_ResetPostData(coa->curlData);
                     return TCL_ERROR;
                 }
-                curl_mime_data(part,tmpStr,buffer_size);
+                curlcode = curl_mime_data(part,tmpStr,buffer_size);
+
                 break;
             }
             case FILE_HTTP_OPT:
             {
                 Tcl_Size data_l;
-                curl_mime_filedata(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
+                curlcode = curl_mime_filedata(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
                 break;
             }
             case CONTENTTYPE_HTTP_OPT:
             {
                 Tcl_Size data_l;
-                curl_mime_type(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
+
+                curlcode = curl_mime_type(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
                 break;
             }
             case CONTENTHEADER_HTTP_OPT:
             {
                 struct curl_slist* curl_content_headers_l = NULL;
 
-                if(SetoptsList(coa->interp,&curl_content_headers_l,httpPostData[++arg_p])) {
+                if (SetoptsList(coa->interp,&curl_content_headers_l,httpPostData[++arg_p])) {
                     curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"Header list invalid");
+                    TclCurl_ResetPostData(coa->curlData);
                     return TCL_ERROR;
                 }
 
-                curl_mime_headers(part,curl_content_headers_l,1);
+                curlcode = curl_mime_headers(part,curl_content_headers_l,1);
+                if (curlcode != CURLE_OK) {
+                    curl_slist_free_all(curl_content_headers_l);
+                }
                 break;
             }
             case BUFFERNAME_HTTP_OPT:
             case FILENAME_HTTP_OPT:
             {
                 Tcl_Size data_l;
-                curl_mime_filename(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
+                curlcode = curl_mime_filename(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
                 break;
             }
             case BUFFER_HTTP_OPT:
@@ -289,18 +310,26 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
                 tmpStr = (const char *) Tcl_GetByteArrayFromObj(httpPostData[++arg_p],&tcl_buffer_l);
                 if (TclCurl_TclSize2SizeT(tcl_buffer_l,&buffer_size) == 0) {
                     curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"Inconsistent buffer size");
+                    TclCurl_ResetPostData(coa->curlData);
                     return TCL_ERROR;
                 }
 
-                curl_mime_data(part,tmpStr,buffer_size);
+                curlcode = curl_mime_data(part,tmpStr,buffer_size);
                 break;
             }
             case FILECONTENT_HTTP_OPT:
             {
                 Tcl_Size data_l;
-                curl_mime_filedata(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
+
+                curlcode = curl_mime_filedata(part,Tcl_GetStringFromObj(httpPostData[++arg_p],&data_l));
                 break;
             }
+        }
+
+        if (curlcode != CURLE_OK) { 
+            curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,curl_easy_strerror(curlcode));
+            TclCurl_ResetPostData(coa->curlData);
+            return TCL_ERROR;
         }
 
         arg_p++;
@@ -309,8 +338,7 @@ int TclCurl_HandleHttpPost(TclCurlOptsArgs *coa)
     return TCL_OK;
 }
 #else
-int
-TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
+int TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
 {
     Tcl_Obj*                resultObjPtr;
     Tcl_Size                i,j;
@@ -324,9 +352,15 @@ TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
     size_t                  contentslen;
     unsigned char*          tmpUStr;
     char*                   tmpStr = NULL;
+
     if (Tcl_ListObjGetElements(args->interp,args->objv,&post_data_numel,&httpPostData) == TCL_ERROR) {
         return TCL_ERROR;
     }
+    if ((post_data_numel % 2) != 0) {
+        curlErrorSetOpt(coa->interp,configTable,coa->curlOptsIndex,"-httppost argument must a be a list with even size");
+        return TCL_ERROR;
+    }
+
     formaddError = 0;
     newFormArray = (struct formArrayStruct *)Tcl_Alloc(sizeof(struct formArrayStruct));
     formArray    = (struct curl_forms *)Tcl_Alloc(post_data_numel*(sizeof(struct curl_forms)));
@@ -334,9 +368,9 @@ TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
 
     newFormArray->next=args->curlData->formArray;
     newFormArray->formArray=formArray;
-    newFormArray->formHeaderList=NULL;
+    newFormArray->formHeaderList = NULL;
 
-    for (i=0,j=0;i<post_data_numel;i+=2,j+=1) {
+    for (i = 0,j = 0;i < post_data_numel;i += 2,j += 1) {
         if (Tcl_GetIndexFromObj(args->interp,httpPostData[i],curlFormTable,
                 "CURLFORM option",TCL_EXACT,&curlTableIndex) == TCL_ERROR) {
             formaddError=1;
@@ -368,7 +402,7 @@ TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
 
                 formArrayIndex++;
                 formArray[formArrayIndex].option = CURLFORM_CONTENTSLENGTH;
-                contentslen=curlformBufferSize++;
+                contentslen = curlformBufferSize++;
                 formArray[formArrayIndex].value  = (char *)contentslen;
                 break;
             }
@@ -382,9 +416,9 @@ TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
                 break;
             case CONTENTHEADER_HTTP_OPT:
                 formArray[formArrayIndex].option = CURLFORM_CONTENTHEADER;
-                if(SetoptsList(args->interp,&newFormArray->formHeaderList,httpPostData[i+1])) {
+                if (SetoptsList(args->interp,&newFormArray->formHeaderList,httpPostData[i+1])) {
                     curlErrorSetOpt(args->interp,configTable,args->tableIndex,"Header list invalid");
-                    formaddError=1;
+                    formaddError = 1;
                     return TCL_ERROR;
                 }
                 formArray[formArrayIndex].value  = (char *)newFormArray->formHeaderList;
@@ -418,15 +452,15 @@ TclCurl_HandleHttpPost(TclCurlOptsArgs *args)
     args->curlData->formArray=newFormArray;
 
     if (formaddError == 0) {
-        formaddError=curl_formadd(&(args->curlData->postListFirst),
-                                  &(args->curlData->postListLast), CURLFORM_ARRAY, formArray,
-                                  CURLFORM_END);
+        formaddError = curl_formadd(&(args->curlData->postListFirst),
+                                    &(args->curlData->postListLast), CURLFORM_ARRAY, formArray,
+                                    CURLFORM_END);
     }
     if (formaddError != CURL_FORMADD_OK) {
         TclCurl_ResetFormArray(formArray);
-        args->curlData->formArray=newFormArray->next;
+        args->curlData->formArray = newFormArray->next;
         Tcl_Free((char *)newFormArray);
-        resultObjPtr=Tcl_ObjPrintf("%d",formaddError);
+        resultObjPtr = Tcl_ObjPrintf("%d",formaddError);
         Tcl_SetObjResult(args->interp,resultObjPtr);
         Tcl_Free(tmpStr);
         return TCL_ERROR;

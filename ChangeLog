@@ -1,3 +1,8 @@
+2026-12-18 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/tclcurl.c: fix possible memory leak in SetoptsList
+	* generic/curl_mime.c: add consistent error handling and prevent memory leaks
+	for mime operations that could fail
+
 2026-12-16 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/curl_setopts.c: coherently use the right libcurl argument controlling
 	the protocol mask in TclCurl_HandleProtocolMask by calling SetoptChar

@@ -531,10 +531,9 @@ curlPerform(Tcl_Interp *interp,CURL *curlHandle,struct curlObjData *curlData) {
  *
  *----------------------------------------------------------------------
  */
-int
-SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST objv) {
-    Tcl_Size      i,headerNumber;
-    Tcl_Obj**     headers;
+int SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST objv) {
+    Tcl_Size  i,headerNumber;
+    Tcl_Obj** headers;
 
     if (slistPtr != NULL) {
         curl_slist_free_all(*slistPtr);
@@ -545,11 +544,22 @@ SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST objv)
         return 1;
     }
 
-    for (i=0;i<headerNumber;i++) {
-       *slistPtr = curl_slist_append(*slistPtr,Tcl_GetString(headers[i]));
-        if (slistPtr == NULL) {
+    struct curl_slist *tmpPtr = NULL;
+    for (i = 0;i < headerNumber;i++) {
+
+        /* as stated in curl_slist_append manual page the returned pointer
+           works also to return errors. An error (returned NULL) would overwrite
+           slistPtr and its memory reference lost for good, therefore the returned
+           value is saved in a temporary pointer and in case copied back */
+
+        tmpPtr = curl_slist_append(*slistPtr,Tcl_GetString(headers[i]));
+        if (tmpPtr == NULL) {
+            curl_slist_free_all(*slistPtr);
+            *slistPtr = NULL;
             return 1;
         }
+
+        *slistPtr = tmpPtr;
     }
     return 0;
 }
@@ -571,11 +581,10 @@ SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST objv)
  */
 
 void
-curlErrorSetOpt(Tcl_Interp *interp,const char **configTable, int option,
-        const char *parPtr) {
-    Tcl_Obj     *resultPtr;
+curlErrorSetOpt(Tcl_Interp *interp,const char **configTable, int option, const char *parPtr) {
+    Tcl_Obj *resultPtr;
 
-    resultPtr=Tcl_ObjPrintf("setting option %s: %s",configTable[option],parPtr);
+    resultPtr = Tcl_ObjPrintf("setting option %s: %s",configTable[option],parPtr);
     Tcl_SetObjResult(interp,resultPtr);
 }
 

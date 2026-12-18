@@ -1408,6 +1408,7 @@ TclCurl_HandleSshAuthTypes(TclCurlOptsArgs *args)
         "ssh auth type ",TCL_EXACT,&sshAuthTypeIndex)==TCL_ERROR) {
         return TCL_ERROR;
     }
+
     switch(sshAuthTypeIndex) {
         case 0:
             longNumber = CURLSSH_AUTH_PUBLICKEY;
@@ -1457,7 +1458,7 @@ TclCurl_HandlePostRedir(TclCurlOptsArgs *args)
         "Postredir option ",TCL_EXACT,&postRedirIndex)==TCL_ERROR) {
         return TCL_ERROR;
     }
-    switch(postRedirIndex) {
+    switch (postRedirIndex) {
         case 0:
             longNumber=CURL_REDIR_POST_301;
             break;
@@ -1563,10 +1564,9 @@ TclCurl_HandleChunkBgnProc(TclCurlOptsArgs *args)
 {
     CURL *curlHandle = args->curlData->curl;
 
-    args->curlData->chunkBgnProc=curlstrdup(Tcl_GetString(args->objv));
+    args->curlData->chunkBgnProc = curlstrdup(Tcl_GetString(args->objv));
     if (strcmp(args->curlData->chunkBgnProc,"")) {
-        if (curl_easy_setopt(curlHandle,CURLOPT_CHUNK_BGN_FUNCTION,
-                curlChunkBgnProcInvoke)) {
+        if (curl_easy_setopt(curlHandle,CURLOPT_CHUNK_BGN_FUNCTION,curlChunkBgnProcInvoke)) {
             return TCL_ERROR;
         }
     } else {
@@ -1660,7 +1660,7 @@ TclCurl_HandleTlsAuthType(TclCurlOptsArgs *args)
         "TSL auth option ",TCL_EXACT,&tlsAuthTypeIndex)==TCL_ERROR) {
         return TCL_ERROR;
     }
-    switch(tlsAuthTypeIndex) {
+    switch (tlsAuthTypeIndex) {
         case 0:
             longNumber=CURL_TLSAUTH_NONE;
             break;
@@ -1691,7 +1691,7 @@ TclCurl_HandleGssApiDelegation(TclCurlOptsArgs *args)
         "GSS API delegation option ",TCL_EXACT,&gssApiDelegationIndex)==TCL_ERROR) {
         return TCL_ERROR;
     }
-    switch(gssApiDelegationIndex) {
+    switch (gssApiDelegationIndex) {
         case 0:
             longNumber = CURLGSSAPI_DELEGATION_FLAG;
             break;
@@ -1731,8 +1731,7 @@ static int
 TclCurl_HandleCainfoBlob(TclCurlOptsArgs *args)
 {
 #if CURL_AT_LEAST_VERSION(7, 77, 0)
-    if (SetoptBlob(args->interp,args->curlData->curl,CURLOPT_CAINFO_BLOB,
-            args->curlOptsIndex,args->objv)) {
+    if (SetoptBlob(args->interp,args->curlData->curl,CURLOPT_CAINFO_BLOB,args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
     }
     return TCL_OK;
