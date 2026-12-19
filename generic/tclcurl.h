@@ -61,18 +61,6 @@ struct MemoryStruct {
     size_t size;
 };
 
-#ifdef CURL_PRE_7_56_DEPR
-/* 
- * Struct that will be used for a linked list with all the
- * data for a post
- */
-struct formArrayStruct {
-    struct curl_forms       *formArray;
-    struct curl_slist       *formHeaderList;
-    struct formArrayStruct  *next;
-};
-#endif
-
 struct curlObjData {
     CURL                   *curl;
     Tcl_Command             token;
@@ -83,8 +71,6 @@ struct curlObjData {
     struct curl_slist      *quote;
     struct curl_slist      *prequote;
     struct curl_slist      *postquote;
-    struct curl_httppost   *postListFirst;
-    struct curl_httppost   *postListLast;
     char                   *outFile;
     FILE                   *outHandle;
     int                     outFlag;
@@ -125,11 +111,7 @@ struct curlObjData {
     char                   *fnmatchProc;
     struct curl_slist      *resolve;
     struct curl_slist      *telnetoptions;
-#ifdef CURL_PRE_7_56_DEPR
-    struct formArrayStruct *formArray;
-#else
     curl_mime*              mime;
-#endif
 };
 
 struct shcurlObjData {
@@ -207,19 +189,13 @@ void curlCloseFiles(struct curlObjData *curlData);
 int curlSetPostData(Tcl_Interp *interp,struct curlObjData *curlData);
 void curlResetPostData(struct curlObjData *curlDataPtr);
 
-#ifdef CURL_PRE_7_56_DEPR
-void curlResetFormArray(struct curl_forms *formArray);
-#endif
-
 void curlSetBodyVarName(Tcl_Interp *interp,struct curlObjData *curlDataPtr);
 char *curlstrdup (char *old);
 void curlDetachShareHandle(struct curlObjData *curlData);
 
 Tcl_Obj* curlCreateShareObjCmd (Tcl_Interp *interp,struct shcurlObjData  *shcurlData);
-int curlShareInitObjCmd (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]);
-int curlShareObjCmd (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]);
+int curlShareInitObjCmd (ClientData clientData, Tcl_Interp *interp, int objc,Tcl_Obj *const objv[]);
+int curlShareObjCmd (ClientData clientData, Tcl_Interp *interp, int objc,Tcl_Obj *const objv[]);
 int curlCleanUpShareCmd(ClientData clientData);
 
 

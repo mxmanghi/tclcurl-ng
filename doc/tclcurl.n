@@ -839,30 +839,22 @@ followed by a list of headers.
 .IP
 See \f(CRhttpPost.tcl\fR and \f(CRhttpBufferPost.tcl\fR for examples.
 .IP
-Return values:
-.RS
-.TP 3
-\f(CR1\fR
-If the memory allocation fails.
-.TP 3
-\f(CR2\fR
-If one option is given twice for one form.
-.TP 3
-\f(CR3\fR
-If an empty string was given.
-.TP 3
-\f(CR4\fR
-If an unknown option was used.
-.TP 3
-\f(CR5\fR
-If some form information is incomplete or invalid.
-.TP 3
-\f(CR6\fR
-If an illegal option is used in an array.
-.TP 3
-\f(CR7\fR
-If TclCurl has no HTTP support.
-.RE
+\fBErrors\fR
+.IP
+Configuration raises a Tcl error if the argument is not a valid list of
+option/value pairs, a part option is unknown, a header list is invalid,
+MIME resources cannot be allocated, a content length cannot be converted,
+or libcurl rejects a part setting.
+.IP
+The interpreter result describes the failure. Errors returned by libcurl\(cqs
+MIME setters include the description supplied by \f(CRcurl_easy_strerror()\fR.
+.IP
+On failure, all pending POST data is cleared, including previously
+configured MIME parts. Reconfigure the complete POST body before retrying.
+.IP
+Successful configuration does not guarantee a successful transfer. Errors
+encountered while reading or transmitting the body are reported by
+\fBperform\fR.
 .TP 3
 \fB-referer\fR
 Pass a string to set the \f(CRReferer:\fR header in the HTTP request sent to the

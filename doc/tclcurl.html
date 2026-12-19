@@ -820,37 +820,18 @@ contents as data.</p>
 <p>To specify additional headers for a form section, use <strong>&#8216;contentheader&#8217;</strong>
 followed by a list of headers.</p>
 <p>See <code>httpPost.tcl</code> and <code>httpBufferPost.tcl</code> for examples.</p>
-<p>Return values:</p>
-<dl>
-<dt><code>1</code></dt>
-<dd>
-  If the memory allocation fails.
-</dd>
-<dt><code>2</code></dt>
-<dd>
-  If one option is given twice for one form.
-</dd>
-<dt><code>3</code></dt>
-<dd>
-  If an empty string was given.
-</dd>
-<dt><code>4</code></dt>
-<dd>
-  If an unknown option was used.
-</dd>
-<dt><code>5</code></dt>
-<dd>
-  If some form information is incomplete or invalid.
-</dd>
-<dt><code>6</code></dt>
-<dd>
-  If an illegal option is used in an array.
-</dd>
-<dt><code>7</code></dt>
-<dd>
-  If TclCurl has no HTTP support.
-</dd>
-</dl>
+<p><strong>Errors</strong></p>
+<p>Configuration raises a Tcl error if the argument is not a valid list of
+option&#47;value pairs, a part option is unknown, a header list is invalid,
+MIME resources cannot be allocated, a content length cannot be converted,
+or libcurl rejects a part setting.</p>
+<p>The interpreter result describes the failure. Errors returned by libcurl&#8217;s
+MIME setters include the description supplied by <code>curl_easy_strerror()</code>.</p>
+<p>On failure, all pending POST data is cleared, including previously
+configured MIME parts. Reconfigure the complete POST body before retrying.</p>
+<p>Successful configuration does not guarantee a successful transfer. Errors
+encountered while reading or transmitting the body are reported by
+<strong>perform</strong>.</p>
 </dd>
 <dt><strong>-referer</strong></dt>
 <dd>

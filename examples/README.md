@@ -13,22 +13,11 @@ From a TclWire checkout, start the local services with:
 
 ```sh
 tcl/tclwire.tcl --config /path/to/tclcurl-ng/tests/tclwire.toml \
-  --logfile /tmp/tclwire.log \
-  --dump-multipart-requests \
-  --noftp-user-check \
-  --certfile /tmp/certs/server.crt \
-  --keyfile /tmp/certs/server.key
-```
-
-For example, if you keep the TclCurl configuration in Dropbox:
-
-```sh
-tcl/tclwire.tcl --config ~/Dropbox/tclcurl/tclwire.toml \
-  --logfile /tmp/tclwire.log \
-  --dump-multipart-requests \
-  --noftp-user-check \
-  --certfile /tmp/certs/server.crt \
-  --keyfile /tmp/certs/server.key
+                --logfile /tmp/tclwire.log \
+                --dump-multipart-requests \
+                --noftp-user-check \
+                --certfile /tmp/certs/server.crt \
+                --keyfile /tmp/certs/server.key
 ```
 
 By default, this starts several local services, including an HTTP server on:

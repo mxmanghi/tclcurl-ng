@@ -830,35 +830,36 @@ default with **curlHandle reset**.
     of the file being posted. You can also post the contents of a variable as
     if it were a file by using **'bufferName'** and **'buffer'**, or use
     **'filecontent'** followed by a file name to read that file and use its
-    contents as data.
+    contents as data. An **'encoder'** tag instruct libcurl to encode the data
+    using one of these encodings: 'binary' (data unchanged, header added), 
+    '8bit' (data unchanged, header added), '7bit' (data unchanged but checked
+    to be 7bit representable, header added), 'base64' (data converted to base64
+    encoding then split in CRLF terminated lines of at most 76 characters), 
+    'quoted-printable' (data encoded as quoted printable lines of at most
+    76 characters. The final size is not determinable before reading all the
+    data and this triggers chunked transfers). 
 
     To specify additional headers for a form section, use **'contentheader'**
     followed by a list of headers.
 
     See `httpPost.tcl` and `httpBufferPost.tcl` for examples.
 
-    Return values:
+    **Errors**
 
-    `1`
-    :   If the memory allocation fails.
+    Configuration raises a Tcl error if the argument is not a valid list of
+    option/value pairs, a part option is unknown, a header list is invalid,
+    MIME resources cannot be allocated, a content length cannot be converted,
+    or libcurl rejects a part setting.
 
-    `2`
-    :   If one option is given twice for one form.
+    The interpreter result describes the failure. Errors returned by libcurl's
+    MIME setters include the description supplied by `curl_easy_strerror()`.
 
-    `3`
-    :   If an empty string was given.
+    On failure, all pending POST data is cleared, including previously
+    configured MIME parts. Reconfigure the complete POST body before retrying.
 
-    `4`
-    :   If an unknown option was used.
-
-    `5`
-    :   If some form information is incomplete or invalid.
-
-    `6`
-    :   If an illegal option is used in an array.
-
-    `7`
-    :   If TclCurl has no HTTP support.
+    Successful configuration does not guarantee a successful transfer. Errors
+    encountered while reading or transmitting the body are reported by
+    **perform**.
 
 **-referer**
 :   Pass a string to set the `Referer:` header in the HTTP request sent to the

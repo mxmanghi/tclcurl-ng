@@ -1273,11 +1273,9 @@ curlFreeSpace(struct curlObjData *curlData) {
     Tcl_Free(curlData->fnmatchProc);
     curl_slist_free_all(curlData->resolve);
     curl_slist_free_all(curlData->telnetoptions);
-#ifndef CURL_PRE_7_56_DEPR
     if (curlData->mime != NULL) {
         curl_mime_free(curlData->mime);
     }
-#endif
 
     Tcl_Free(curlData->command);
 }
@@ -1669,8 +1667,6 @@ curlCopyCurlData (struct curlObjData *curlDataOld,
     curlDataNew->quote=NULL;
     curlDataNew->prequote=NULL;
     curlDataNew->postquote=NULL;
-    curlDataNew->postListFirst=NULL;
-    curlDataNew->postListLast=NULL;
     curlDataNew->outHandle=NULL;
     curlDataNew->outFlag=0;
     curlDataNew->inHandle=NULL;
@@ -1683,11 +1679,7 @@ curlCopyCurlData (struct curlObjData *curlDataOld,
     curlDataNew->mailrcpt=NULL;
     curlDataNew->resolve=NULL;
     curlDataNew->telnetoptions=NULL;
-#ifdef CURL_PRE_7_56_DEPR
-    curlDataNew->formArray=NULL;
-#else
     curlDataNew->mime=NULL;
-#endif
 
     /* The strings need a special treatment. */
 

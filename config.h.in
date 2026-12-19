@@ -6,9 +6,6 @@
 /* Define to 1 to enable deprecated code for CURL versions prior to 7.11.1. */
 #undef CURL_PRE_7_11_1_DEPR
 
-/* Define to 1 to enable deprecated code for CURL versions prior to 7.56. */
-#undef CURL_PRE_7_56_DEPR
-
 /* Define to 1 to enable deprecated code for CURL versions prior to 7.84. */
 #undef CURL_PRE_7_84_DEPR
 

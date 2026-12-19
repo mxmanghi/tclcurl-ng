@@ -64,7 +64,6 @@ also be controlled explicitly with `--enable-threads` or `--disable-threads`.
   comma-separated list containing one or more of:
 
   - `7.11.1` for `-dnsuseglobalcache`;
-  - `7.56` for the old multipart/form-data API;
   - `7.84` for `-randomfile` and `-egdsocket`;
   - `8.17.0` for `-krb4level`;
   - `8.22.0` for the TLS authentication options removed by that libcurl release.
@@ -72,9 +71,11 @@ also be controlled explicitly with `--enable-threads` or `--disable-threads`.
 An optional leading `v` is accepted in each version. For example:
 
 ```sh
-./configure --with-tcl=/path/to/tclConfig.sh-directory \
-    --enable-deprecated-code=7.56,7.84
+./configure --with-tcl=/path/to/tclConfig.sh-directory --enable-deprecated-code=7.11.1,7.84
 ```
+
+ Starting with version 8.1.0 the old multipart/form-data API deprecated by libcurl 7.56
+was removed and cannot be conditionally built anymore
 
 ## Building on Windows
 

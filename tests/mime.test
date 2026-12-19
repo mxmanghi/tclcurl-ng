@@ -207,4 +207,79 @@ test mime-2.3 {-httppost can send file-backed content without using the original
     catch {file delete -force [file join [::tcltest::temporaryDirectory] mime-filecontent.txt]}
 } -result {0 200 POST 1 generated.txt text/plain 1}
 
+# Part bodies below are the encoded bytes retained by the test server's
+# multipart parser; checking them also detects a header-only implementation.
+test mime-3.1 {-httppost base64 encodes binary content and supplies its header} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                          -httppost [list name blob buffer [binary format H* 000102ff] encoder base64] \
+                          -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rc [$handle getinfo responsecode] \
+            [dict get $response part.1.header.content-transfer-encoding] \
+            [binary decode hex [dict get $response part.1.body-hex]]
+    }
+} -result {0 200 base64 AAEC/w==}
+
+test mime-3.2 {-httppost rejects an unknown encoder during configuration} -body {
+    ::tclcurl::test::with_easy_handle handle {
+        set rc [catch {$handle configure -httppost {
+            name blob contents hello encoder invalid-test-encoder
+        }} message]
+        # Compare with libcurl's message for CURLE_BAD_FUNCTION_ARGUMENT (43).
+        list $rc [expr {$message eq "setting option -httppost: [curl::easystrerror 43]"}]
+    }
+} -result {1 1}
+
+test mime-3.3 {an encoder configuration error discards all pending parts and permits reuse} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                          -httppost {name previous contents discard-me} \
+                          -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        set rejected [catch {$handle configure -httppost {
+            name partial contents discard-me encoder invalid-test-encoder
+        }}]
+        $handle configure -httppost {name fresh contents hello encoder base64}
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rejected $rc [$handle getinfo responsecode] \
+            [dict get $response part.1.name] \
+            [binary decode hex [dict get $response part.1.body-hex]] \
+            [dict exists $response part.2.name] \
+            [dict exists $response form.previous] \
+            [dict exists $response form.partial]
+    }
+} -result {1 0 200 fresh aGVsbG8= 0 0 0}
+
+test mime-3.4 {-httppost 7bit preserves ASCII content and supplies its header} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                          -httppost {name text encoder 7bit contents hello} \
+                          -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rc [$handle getinfo responsecode] \
+            [dict get $response part.1.header.content-transfer-encoding] \
+            [binary decode hex [dict get $response part.1.body-hex]]
+    }
+} -result {0 200 7bit hello}
+
+test mime-3.5 {-httppost 7bit rejects non-ASCII bytes during perform, not configure} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        set configured [catch {
+            $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                              -httppost [list name blob buffer [binary format H* 418042] encoder 7bit] \
+                              -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        }]
+        set failed [catch {$handle perform} result]
+        # CURLE_READ_ERROR (26), rather than a timeout or connection failure.
+        list $configured $failed $result
+    }
+} -result {0 1 26}
+
 cleanupTests
