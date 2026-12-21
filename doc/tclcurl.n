@@ -1,5 +1,5 @@
 .\" -*- mode: troff; coding: utf-8 -*-
-.TH "TclCurl" "n" "15 May 2026" "TclCurl 8.0.4" "TclCurl Easy Interface"
+.TH "TclCurl" "n" "15 May 2026" "TclCurl 8.1.0" "TclCurl Easy Interface"
 .SH NAME
 .LP
 TclCurl - Transfer data to and from URLs using FTP, FTPS, HTTP, HTTPS, SCP,
@@ -818,33 +818,113 @@ data to send is described through a Tcl list.
 .IP
 \fBThis is the only case where the data is reset after a transfer.\fR
 .IP
-Each part consists of at least a \fBNAME\fR and a \fBCONTENTS\fR part. If the
-part is used for file upload, it may also contain \fBCONTENT-TYPE\fR and
-\fBFILENAME\fR information.
+Each occurrence appends one part to the root MIME container. Its argument
+is a Tcl list of attribute/value pairs. Use \fB\(oqname\(cq\fR for a form field\(cqs
+name and \fB\(oqcontents\(cq\fR for text, \fB\(oqbuffer\(cq\fR for binary data, or \fB\(oqfile\(cq\fR
+for the path of a file to upload. Names are normally needed for HTTP form
+fields; parts inside a general MIME message need not have names.
 .IP
-The list must contain a \fB\(oqname\(cq\fR tag followed by the section name. The
-section value can then be described with \fB\(oqvalue\(cq\fR, followed by a string
-containing the data to post, \fB\(oqfile\(cq\fR, followed by the name of the file
-to post, or \fB\(oqcontenttype\(cq\fR, followed by the content type
-(\f(CRtext/plain\fR, \f(CRimage/jpg\fR, and so on). You can also supply an alternate
-file name with \fB\(oqfilename\(cq\fR. This is useful if the server checks whether
-the provided file name is valid, or if you want to include the full path
-of the file being posted. You can also post the contents of a variable as
-if it were a file by using \fB\(oqbufferName\(cq\fR and \fB\(oqbuffer\(cq\fR, or use
+\fB\(oqcontenttype\(cq\fR sets the individual part\(cqs media type, such as
+\f(CRtext/plain\fR or \f(CRimage/png\fR. \fB\(oqfilename\(cq\fR overrides the advertised
+filename without changing the local path. \fB\(oqbufferName\(cq\fR also sets the
+advertised filename, and can be combined with \fB\(oqbuffer\(cq\fR. Use
 \fB\(oqfilecontent\(cq\fR followed by a file name to read that file and use its
-contents as data.
+contents as data. An \fB\(oqencoder\(cq\fR tag instructs libcurl to encode the data
+using one of these encodings: \(oqbinary\(cq (data unchanged, header added),
+\(oq8bit\(cq (data unchanged, header added), \(oq7bit\(cq (data unchanged but checked
+to be 7bit representable, header added), \(oqbase64\(cq (data converted to base64
+encoding then split in CRLF terminated lines of at most 76 characters),
+\(oqquoted-printable\(cq (data encoded as quoted printable lines of at most
+76 characters. The final size is not determinable before reading all the
+data and this triggers chunked transfers).
 .IP
 To specify additional headers for a form section, use \fB\(oqcontentheader\(cq\fR
 followed by a list of headers.
 .IP
-See \f(CRhttpPost.tcl\fR and \f(CRhttpBufferPost.tcl\fR for examples.
+\fBNested parts\fR
+.IP
+\fB\(oqsubparts\(cq\fR supplies a list of child part descriptions. Each child is
+itself a list of attribute/value pairs using the same syntax, and can
+contain another \fB\(oqsubparts\(cq\fR attribute. The child list may have any
+number of elements; each individual description must have an even number
+of elements. Nesting is limited to 64 child levels below the root parts.
+.IP
+Set \fB\(oqcontenttype\(cq\fR on the containing part to describe the relationship
+between its children, for example \f(CRmultipart/mixed\fR. Libcurl generates
+the boundaries. Setting a multipart content type alone does not create
+children: \fB\(oqsubparts\(cq\fR supplies their structure and contents.
+.IP
+Attributes are processed in order. \fB\(oqcontents\(cq\fR, \fB\(oqbuffer\(cq\fR, \fB\(oqfile\(cq\fR,
+\fB\(oqfilecontent\(cq\fR, and \fB\(oqsubparts\(cq\fR replace the part\(cqs body source; the
+last one supplied wins. Put transfer encoders on leaf parts rather than
+on a multipart container.
+.IP
+\fBOne-level multipart message\fR
+.IP
+The following example sends two sibling parts: plain text and a PNG
+file. Run it from the project root and replace the URL with your endpoint.
+\fB-httpheader\fR selects the whole message\(cqs type; \fB\(oqcontenttype\(cq\fR selects
+each part\(cqs type. Without the custom header, HTTP uses
+\f(CRmultipart/form-data\fR.
+.LP
+.EX
+package require TclCurl
+
+set textPart [list contents \(dqThe Tcl logo.\(dq contenttype text/plain]
+set imagePart [list file tests/tcl9.png contenttype image/png]
+
+set handle [curl::init]
+try {
+    $handle configure \e
+        -url http://localhost:8990/upload \e
+        -httpheader [list \(dqContent-Type: multipart/mixed\(dq] \e
+        -httppost $textPart \e
+        -httppost $imagePart
+    $handle perform
+} finally {
+    $handle cleanup
+}
+.EE
+.IP
+\fBNested multipart message\fR
+.IP
+Using the same \f(CRtextPart\fR and \f(CRimagePart\fR descriptions, group them inside
+a multipart part and add a separate introductory part at the root:
+.LP
+.EX
+set groupPart [list \e
+    contenttype multipart/mixed \e
+    subparts [list $textPart $imagePart]]
+
+set handle [curl::init]
+try {
+    $handle configure \e
+        -url http://localhost:8990/upload \e
+        -httpheader [list \(dqContent-Type: multipart/mixed\(dq] \e
+        -httppost [list contents \(dqTwo enclosed documents.\(dq \e
+                        contenttype text/plain] \e
+        -httppost $groupPart
+    $handle perform
+} finally {
+    $handle cleanup
+}
+.EE
+.IP
+The root contains the introduction and a \f(CRmultipart/mixed\fR part; that
+part contains the text and PNG children. To add another level, include
+\f(CRgroupPart\fR in another part\(cqs \fB\(oqsubparts\(cq\fR list. No separate MIME handles
+or cleanup commands are needed in Tcl.
+.IP
+See \f(CRexamples/legacy/httpPost.tcl\fR and
+\f(CRexamples/legacy/httpBufferPost.tcl\fR for additional examples.
 .IP
 \fBErrors\fR
 .IP
 Configuration raises a Tcl error if the argument is not a valid list of
 option/value pairs, a part option is unknown, a header list is invalid,
 MIME resources cannot be allocated, a content length cannot be converted,
-or libcurl rejects a part setting.
+a child description is invalid, the nesting limit is exceeded, or libcurl
+rejects a part setting.
 .IP
 The interpreter result describes the failure. Errors returned by libcurl\(cqs
 MIME setters include the description supplied by \f(CRcurl_easy_strerror()\fR.
@@ -2440,6 +2520,18 @@ conditionunmet
 Returns the number 1 if the condition provided in the previous request
 didn\(cqt match (see \fItimecondition\fR), you will get a zero if the condition
 instead was met.
+.SH HANDLE LIFECYCLE
+.LP
+While a synchronous transfer is executing, \fBconfigure\fR, \fBsetopt\fR,
+\fBperform\fR, \fBreset\fR, \fBduphandle\fR, and \fBcleanup\fR on that handle return
+an error. The same restriction applies while the handle belongs to a multi
+handle, even after its transfer completes. Remove it from the multi handle
+before invoking these operations. \fBgetinfo\fR, \fBpause\fR, and \fBresume\fR
+remain available.
+.PP
+Deleting the Tcl command directly during a callback defers resource
+release until libcurl is no longer using the handle. Deleting an attached
+easy command also removes its multi membership at a safe point.
 .SH curlHandle cleanup
 .LP
 This procedure must be the last one to call for a curl session. It is the
@@ -2462,6 +2554,16 @@ connections, the Session ID cache, the DNS cache, the cookies and shares.
 This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with \fBcleanup\fR.
+.PP
+Pending MIME data configured with \fB-httppost\fR is copied into an independent
+MIME tree, including nested parts, in-memory body bytes, headers, filenames,
+and encoders. Either handle may be changed, reset, performed, or cleaned up
+without changing the other\(cqs pending MIME data. Data already cleared by a
+completed \fBperform\fR is not restored by duplication.
+.PP
+File-backed parts retain their configured paths; the files themselves are not
+copied. Rebuilding the duplicate checks those paths again and can fail if a
+file is no longer available. A failed MIME copy leaves the original intact.
 .PP
 The new handle will not inherit any state information, connections, SSL
 sessions or cookies.

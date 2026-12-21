@@ -34,59 +34,59 @@
  * table data defined in curl_setopts.h
  */
 
-const static char *optionTable[] = {
+const static char* optionTable[] = {
 #define TCLCURLOPT_OPTION_ENTRY(option, optname, configname, handler, curlopt, message) optname,
     TCLCURL_OPTION_LIST(TCLCURLOPT_OPTION_ENTRY)
 #undef TCLCURLOPT_OPTION_ENTRY
     (char *)NULL
 };
 
-const static char *gssapidelegation[] = {
+const static char* gssapidelegation[] = {
     "flag", "policyflag", (char *) NULL
 };
 
-const static char *postredir[] = {
+const static char* postredir[] = {
     "301", "302", "303", "all", (char *)NULL
 };
 
-const static char *sshauthtypes[] = {
+const static char* sshauthtypes[] = {
     "publickey", "password", "host", "keyboard", "any", (char *)NULL
 };
 
-const static char *ftpfilemethod[] = {
+const static char* ftpfilemethod[] = {
     "default", "multicwd", "nocwd", "singlecwd", (char *)NULL
 };
 
-const static char *sslversion[] = {
+const static char* sslversion[] = {
     "default", "tlsv1", "sslv2", "sslv3", "tlsv1_0", "tlsv1_1", "tlsv1_2", "tlsv1_3",
     "maxdefault", "maxtlsv1_0", "maxtlsv1_1", "maxtlsv1_2", "maxtlsv1_3", (char *)NULL
 };
 
-const static char *ftpsslauth[] = {
+const static char* ftpsslauth[] = {
     "default", "ssl", "tls", (char *)NULL
 };
 
-const static char *ipresolve[] = {
+const static char* ipresolve[] = {
     "whatever", "v4", "v6", (char *)NULL
 };
 
-const static char *httpAuthMethods[] = {
+const static char* httpAuthMethods[] = {
     "basic", "digest", "digestie", "gssnegotiate", "ntlm", "any", "anysafe", "ntlmwb", "bearer", (char *)NULL
 };
 
-const static char *proxyTypeTable[] = {
+const static char* proxyTypeTable[] = {
     "http", "http1.0", "socks4", "socks4a", "socks5", "socks5h", (char *)NULL
 };
 
-const static char *encodingTable[] = {
+const static char* encodingTable[] = {
     "identity", "deflated", "all", (char *)NULL
 };
 
-const static char *netrcTable[] = {
+const static char* netrcTable[] = {
     "optional", "ignored", "required", (char *)NULL
 };
 
-CONST static char   *httpVersionTable[] = {
+CONST static char*   httpVersionTable[] = {
     "none",     /* CURL_HTTP_VERSION_NONE */
     "1.0",      /* CURL_HTTP_VERSION_1_0  */
     "1.1",      /* CURL_HTTP_VERSION_1_1  */
@@ -96,7 +96,7 @@ CONST static char   *httpVersionTable[] = {
     (char *)NULL
 };
 
-const static char *timeCond[] = {
+const static char* timeCond[] = {
     "ifmodsince", "ifunmodsince",
     (char *)NULL
 };
@@ -119,7 +119,7 @@ const static char *timeCond[] = {
  *----------------------------------------------------------------------
  */
 int
-curlSetOptsTransfer(Tcl_Interp *interp,struct curlObjData *curlData,int objc,Tcl_Obj *const objv[]) {
+curlSetOptsTransfer(Tcl_Interp* interp,struct curlObjData* curlData,int objc,Tcl_Obj* const objv[]) {
     int optionTableIndex;
 
     if (Tcl_GetIndexFromObj(interp,objv[2],optionTable,"option",TCL_EXACT,&optionTableIndex)==TCL_ERROR) {
@@ -148,14 +148,15 @@ curlSetOptsTransfer(Tcl_Interp *interp,struct curlObjData *curlData,int objc,Tcl
  *----------------------------------------------------------------------
  */
 int
-curlConfigTransfer(Tcl_Interp *interp, struct curlObjData *curlData,
-                   int objc, Tcl_Obj *const objv[]) {
+curlConfigTransfer(Tcl_Interp* interp, struct curlObjData* curlData,
+                   int objc, Tcl_Obj* const objv[]) {
 
-    int              configOptionIndex;
-    int              i,j;
-    Tcl_Obj         *resultPtr;
+    int      configOptionIndex;
+    int      i;
+    int      j;
+    Tcl_Obj* resultPtr;
 
-    for(i=2,j=3;i<objc;i=i+2,j=j+2) {
+    for (i = 2,j = 3;i < objc; i = i+2, j = j+2) {
         if (Tcl_GetIndexFromObj(interp, objv[i],
                                 configTable, "option", TCL_EXACT, &configOptionIndex) == TCL_ERROR) {
             return TCL_ERROR;
@@ -192,8 +193,8 @@ curlConfigTransfer(Tcl_Interp *interp, struct curlObjData *curlData,
  *----------------------------------------------------------------------
  */
 static int
-SetoptInt(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,
-        int configOptionIndex,Tcl_Obj *tclObj) {
+SetoptInt(Tcl_Interp* interp,CURL* curlHandle,CURLoption opt,
+        int configOptionIndex,Tcl_Obj* tclObj) {
     int intNumber;
 
     if (Tcl_GetIntFromObj(interp,tclObj,&intNumber)) {
@@ -227,7 +228,7 @@ SetoptInt(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,
  *----------------------------------------------------------------------
  */
 static int
-SetoptLong(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,int configOptionIndex,Tcl_Obj *tclObj) {
+SetoptLong(Tcl_Interp* interp,CURL* curlHandle,CURLoption opt,int configOptionIndex,Tcl_Obj* tclObj) {
     long longNumber;
 
     if (Tcl_GetLongFromObj(interp,tclObj,&longNumber)) {
@@ -262,8 +263,8 @@ SetoptLong(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,int configOptionIn
  *----------------------------------------------------------------------
  */
 int
-SetoptCurlOffT(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,
-        int configOptionIndex,Tcl_Obj *tclObj) {
+SetoptCurlOffT(Tcl_Interp* interp,CURL* curlHandle,CURLoption opt,
+        int configOptionIndex,Tcl_Obj* tclObj) {
     Tcl_WideInt wideNumber;
 
     if (Tcl_GetWideIntFromObj(interp,tclObj,&wideNumber)) {
@@ -299,9 +300,9 @@ SetoptCurlOffT(Tcl_Interp *interp,CURL *curlHandle,CURLoption opt,
  *----------------------------------------------------------------------
  */
 static int
-SetoptChar(Tcl_Interp *interp,CURL *curlHandle,
-           CURLoption opt,int configOptionIndex,Tcl_Obj *tclObj) {
-    char *optionPtr;
+SetoptChar(Tcl_Interp* interp,CURL* curlHandle,
+           CURLoption opt,int configOptionIndex,Tcl_Obj* tclObj) {
+    char* optionPtr;
 
     optionPtr=curlstrdup(Tcl_GetString(tclObj));
     if (curl_easy_setopt(curlHandle,opt,optionPtr)) {
@@ -333,8 +334,8 @@ SetoptChar(Tcl_Interp *interp,CURL *curlHandle,
  *----------------------------------------------------------------------
  */
 static int
-SetoptBlob(Tcl_Interp *interp,CURL *curlHandle,
-        CURLoption opt,int configOptionIndex,Tcl_Obj *tclObj) {
+SetoptBlob(Tcl_Interp* interp,CURL* curlHandle,
+        CURLoption opt,int configOptionIndex,Tcl_Obj* tclObj) {
     struct curl_blob   optionBlob;
     Tcl_Size           len;
 
@@ -371,12 +372,12 @@ SetoptBlob(Tcl_Interp *interp,CURL *curlHandle,
  *----------------------------------------------------------------------
  */
 int
-SetoptSHandle(Tcl_Interp *interp,struct curlObjData *curlData,
-        CURLoption opt,int configOptionIndex,Tcl_Obj *tclObj) {
-    char                    *shandleName;
-    Tcl_CmdInfo             *infoPtr=(Tcl_CmdInfo *)Tcl_Alloc(sizeof(Tcl_CmdInfo));
-    struct shcurlObjData    *shandleDataPtr;
-    CURL                    *curlHandle = curlData->curl;
+SetoptSHandle(Tcl_Interp* interp,struct curlObjData* curlData,
+        CURLoption opt,int configOptionIndex,Tcl_Obj* tclObj) {
+    char*                    shandleName;
+    Tcl_CmdInfo*             infoPtr=(Tcl_CmdInfo *)Tcl_Alloc(sizeof(Tcl_CmdInfo));
+    struct shcurlObjData*    shandleDataPtr;
+    CURL*                    curlHandle = curlData->curl;
 
     shandleName=Tcl_GetString(tclObj);
     if (Tcl_GetCommandInfo(interp,shandleName,infoPtr) == 0) {
@@ -391,9 +392,9 @@ SetoptSHandle(Tcl_Interp *interp,struct curlObjData *curlData,
     }
     Tcl_Free((char *)infoPtr);
 
-    if (curlData->shareToken != shandleDataPtr->token) {
+    if (curlData->tcl_shared_cmd_token != shandleDataPtr->tcl_cmd_token) {
         curlDetachShareHandle(curlData);
-        curlData->shareToken = shandleDataPtr->token;
+        curlData->tcl_shared_cmd_token = shandleDataPtr->tcl_cmd_token;
         curlData->nextSharedHandle = shandleDataPtr->users;
         shandleDataPtr->users = curlData;
     }
@@ -413,7 +414,7 @@ SetoptSHandle(Tcl_Interp *interp,struct curlObjData *curlData,
  *----------------------------------------------------------------------
  */
 
-#define TCLCURL_OPT_HANDLER(handler) handler(TclCurlOptsArgs *args);
+#define TCLCURL_OPT_HANDLER(handler) handler(TclCurlOptsArgs* args);
 
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleSetoptChar)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleSetoptInt)
@@ -428,10 +429,8 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleNetrc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleTransferText)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleMute)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleErrorBuffer)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpHeaderList)
+static int TCLCURL_OPT_HANDLER(TclCurl_HandleList)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleSslVersion)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleQuoteList)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandlePostQuoteList)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleWriteHeader)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleTimeCondition)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleStderrFile)
@@ -442,11 +441,9 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleCancelTransVarName)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleWriteProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleReadProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpVersion)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandlePrequoteList)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleDebugProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleEncoding)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleProxyType)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleHttp200Aliases)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleCommand)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpAuth)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleProxyAuth)
@@ -460,19 +457,16 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandlePostRedir)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleProtocolMask)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleFtpSslCcc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleSshKeyFunction)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleMailRcpt)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleChunkBgnProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleChunkBgnVar)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleChunkEndProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleFnmatchProc)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleResolveList)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleGssApiDelegation)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleTelnetOptions)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleCainfoBlob)
        int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpPost)
 
 #ifdef CURL_PRE_8_22_0_DEPR
-const static char *tlsauth[] = { "none", "srp", (char *)NULL };
+const static char* tlsauth[] = { "none", "srp", (char *)NULL };
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleTlsAuthType)
 #endif
 
@@ -506,7 +500,7 @@ static const TclCurlOptionDef curlOptionDefs[] = {
  */
 
 int
-TclCurl_SetOpts (Tcl_Interp *interp,struct curlObjData *curlData,Tcl_Obj *const objv,int curlOptsIndex)
+TclCurl_SetOpts (Tcl_Interp* interp,struct curlObjData* curlData,Tcl_Obj* const objv,int curlOptsIndex)
 {
     if (curlOptsIndex < 0 || curlOptsIndex >= TCLCURLOPT_COUNT) {
         return TCL_ERROR;
@@ -523,9 +517,9 @@ TclCurl_SetOpts (Tcl_Interp *interp,struct curlObjData *curlData,Tcl_Obj *const 
 }
 
 static int
-TclCurl_HandleSetoptChar (TclCurlOptsArgs *args)
+TclCurl_HandleSetoptChar (TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (SetoptChar(args->interp,curlHandle,args->def->curlOpt,args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
@@ -534,9 +528,9 @@ TclCurl_HandleSetoptChar (TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSetoptInt (TclCurlOptsArgs *args)
+TclCurl_HandleSetoptInt (TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (SetoptInt(args->interp, curlHandle, args->def->curlOpt, args->curlOptsIndex, args->objv)) {
         return TCL_ERROR;
@@ -545,9 +539,9 @@ TclCurl_HandleSetoptInt (TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSetoptLong (TclCurlOptsArgs *args)
+TclCurl_HandleSetoptLong (TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (SetoptLong(args->interp,curlHandle,args->def->curlOpt,args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
@@ -556,9 +550,9 @@ TclCurl_HandleSetoptLong (TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSetoptCurlOffT (TclCurlOptsArgs *args)
+TclCurl_HandleSetoptCurlOffT (TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (SetoptCurlOffT(args->interp,curlHandle,args->def->curlOpt,args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
@@ -567,15 +561,16 @@ TclCurl_HandleSetoptCurlOffT (TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandlePostFields (TclCurlOptsArgs *args)
+TclCurl_HandlePostFields (TclCurlOptsArgs* args)
 {
-    Tcl_Free(args->curlData->postFields);
-    args->curlData->postFields = curlstrdup(Tcl_GetString(args->objv));
+    TclCurlPostData* post = tclcurl_post_get(args->curlData);
+    Tcl_Free(post->fields);
+    post->fields = curlstrdup(Tcl_GetString(args->objv));
     return TCL_OK;
 }
 
 static int
-TclCurl_HandlePostFieldSize (TclCurlOptsArgs *args)
+TclCurl_HandlePostFieldSize (TclCurlOptsArgs* args)
 {
     Tcl_WideInt wideNumber;
 
@@ -584,12 +579,12 @@ TclCurl_HandlePostFieldSize (TclCurlOptsArgs *args)
         return TCL_ERROR;
     }
 
-    args->curlData->postFieldSize = (curl_off_t) wideNumber;
+    tclcurl_post_get(args->curlData)->fieldSize = (curl_off_t) wideNumber;
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleSetoptSHandle(TclCurlOptsArgs *args)
+TclCurl_HandleSetoptSHandle(TclCurlOptsArgs* args)
 {
     if (SetoptSHandle(args->interp, args->curlData, args->def->curlOpt, args->curlOptsIndex, args->objv)) {
         return TCL_ERROR;
@@ -597,58 +592,70 @@ TclCurl_HandleSetoptSHandle(TclCurlOptsArgs *args)
     return TCL_OK;
 }
 
-static int
-TclCurl_HandleOutFile(TclCurlOptsArgs *args)
+static void
+tclcurl_string_set(char** slot, char* value)
 {
-    CURL *curlHandle = args->curlData->curl;
+    Tcl_Free(*slot);
+    *slot = curlstrdup(value);
+}
 
-    Tcl_Free(args->curlData->outFile);
-    args->curlData->outFile = curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->outFlag) {
-        if (args->curlData->outHandle != NULL) {
-            fclose(args->curlData->outHandle);
-            args->curlData->outHandle = NULL;
-        }
+static TclCurlCallbacks*
+tclcurl_callbacks_get(struct curlObjData* data)
+{
+    if (!data->callbacks) {
+        data->callbacks = (TclCurlCallbacks *)Tcl_Alloc(sizeof(*data->callbacks));
+        memset(data->callbacks, 0, sizeof(*data->callbacks));
     }
-    if (strcmp(args->curlData->outFile,"") && strcmp(args->curlData->outFile,"stdout")) {
-        args->curlData->outFlag = 1;
-    } else {
-        args->curlData->outFlag = 0;
-        curl_easy_setopt(curlHandle,CURLOPT_WRITEDATA,stdout);
-        args->curlData->outFile = NULL;
+    return data->callbacks;
+}
+
+static TclCurlWildcard*
+tclcurl_wildcard_get(struct curlObjData* data)
+{
+    if (!data->wildcard) {
+        data->wildcard = (TclCurlWildcard *)Tcl_Alloc(sizeof(*data->wildcard));
+        memset(data->wildcard, 0, sizeof(*data->wildcard));
     }
-    curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,NULL);
+    return data->wildcard;
+}
+
+static int
+TclCurl_HandleOutFile(TclCurlOptsArgs* args)
+{
+    struct curlObjData* data = args->curlData;
+    char* name = Tcl_GetString(args->objv);
+
+    if (!*name || !strcmp(name, "stdout")) {
+        name = NULL;
+    }
+    tclcurl_file_set(&data->outFile, name, TCLCURL_FILE_WRITE);
+    tclcurl_body_set(data, NULL);
+    if (data->callbacks) tclcurl_string_set(&data->callbacks->writeProc, NULL);
+    curl_easy_setopt(data->curl, CURLOPT_WRITEFUNCTION, NULL);
+    curl_easy_setopt(data->curl, CURLOPT_WRITEDATA, stdout);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleReadData(TclCurlOptsArgs *args)
+TclCurl_HandleReadData(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    struct curlObjData* data = args->curlData;
+    char* name = Tcl_GetString(args->objv);
 
-    Tcl_Free(args->curlData->inFile);
-    args->curlData->inFile = curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->inFlag) {
-        if (args->curlData->inHandle != NULL) {
-            fclose(args->curlData->inHandle);
-            args->curlData->inHandle = NULL;
-        }
+    if (!*name || !strcmp(name, "stdin")) {
+        name = NULL;
     }
-    if (strcmp(args->curlData->inFile,"") && strcmp(args->curlData->inFile,"stdin")) {
-        args->curlData->inFlag=1;
-    } else {
-        curl_easy_setopt(curlHandle,CURLOPT_READDATA,stdin);
-        args->curlData->inFlag = 0;
-        args->curlData->inFile = NULL;
-    }
-    curl_easy_setopt(curlHandle,CURLOPT_READFUNCTION,NULL);
+    tclcurl_file_set(&data->inFile, name, TCLCURL_FILE_READ);
+    if (data->callbacks) tclcurl_string_set(&data->callbacks->readProc, NULL);
+    curl_easy_setopt(data->curl, CURLOPT_READFUNCTION, NULL);
+    curl_easy_setopt(data->curl, CURLOPT_READDATA, stdin);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleNetrc(TclCurlOptsArgs *args)
+TclCurl_HandleNetrc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
     int  netrcIndex;
 
     if (Tcl_GetIndexFromObj(args->interp,args->objv,netrcTable,"netrc option",TCL_EXACT,&netrcIndex) == TCL_ERROR) {
@@ -662,9 +669,9 @@ TclCurl_HandleNetrc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleTransferText(TclCurlOptsArgs *args)
+TclCurl_HandleTransferText(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (SetoptInt(args->interp, curlHandle, args->def->curlOpt, args->curlOptsIndex, args->objv)) {
         return TCL_ERROR;
@@ -674,43 +681,105 @@ TclCurl_HandleTransferText(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleMute(TclCurlOptsArgs *args)
+TclCurl_HandleMute(TclCurlOptsArgs* args)
 {
     TCL_UNUSED(args);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleErrorBuffer(TclCurlOptsArgs *args)
+TclCurl_HandleErrorBuffer(TclCurlOptsArgs* args)
 {
-    if (TclCurl_ErrorBuffer(args->interp,args->curlData,args->objv) == TCL_ERROR) {
+    return tclcurl_errorbuffer_set(args->curlData, Tcl_GetString(args->objv));
+}
+
+/* At most one entry per configured list option. libcurl borrows its values. */
+struct TclCurlLists {
+    CURLoption          option;
+    struct curl_slist*  values;
+    TclCurlLists*       next;
+};
+
+void
+tclcurl_lists_free(TclCurlLists* lists)
+{
+    while (lists) {
+        TclCurlLists* next = lists->next;
+        curl_slist_free_all(lists->values);
+        Tcl_Free((char *)lists);
+        lists = next;
+    }
+}
+
+/* Consume values even on error. Keep the old list until libcurl accepts
+ * its replacement, so a failed configure leaves the handle usable. */
+static int
+tclcurl_list_set(struct curlObjData* data, CURLoption option, struct curl_slist* values)
+{
+    TclCurlLists** slot = &data->lists;
+    TclCurlLists* entry;
+
+    if (curl_easy_setopt(data->curl, option, values) != CURLE_OK) {
+        curl_slist_free_all(values);
+        return TCL_ERROR;
+    }
+    while (*slot && (*slot)->option != option) {
+        slot = &(*slot)->next;
+    }
+    entry = *slot;
+    if (entry) {
+        curl_slist_free_all(entry->values);
+        if (!values) {
+            *slot = entry->next;
+            Tcl_Free((char *)entry);
+            return TCL_OK;
+        }
+    } else if (values) {
+        entry = (TclCurlLists *)Tcl_Alloc(sizeof(*entry));
+        entry->option = option;
+        entry->next = NULL;
+        *slot = entry;
+    }
+    if (entry) entry->values = values;
+    return TCL_OK;
+}
+
+int
+tclcurl_lists_copy(struct curlObjData* data, const TclCurlLists* lists)
+{
+    for (; lists; lists = lists->next) {
+        struct curl_slist* copy = NULL;
+        struct curl_slist* item;
+        for (item = lists->values; item; item = item->next) {
+            struct curl_slist* next = curl_slist_append(copy, item->data);
+            if (!next) {
+                curl_slist_free_all(copy);
+                return TCL_ERROR;
+            }
+            copy = next;
+        }
+        if (tclcurl_list_set(data, lists->option, copy) != TCL_OK) return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+static int
+TclCurl_HandleList(TclCurlOptsArgs* args)
+{
+    struct curl_slist* values = NULL;
+    if (SetoptsList(args->interp, &values, args->objv) ||
+            tclcurl_list_set(args->curlData, args->def->curlOpt, values) != TCL_OK) {
+        curlErrorSetOpt(args->interp, configTable, args->curlOptsIndex, args->def->errorMessage);
         return TCL_ERROR;
     }
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleHttpHeaderList(TclCurlOptsArgs *args)
+TclCurl_HandleSslVersion(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-
-    if(SetoptsList(args->interp,&args->curlData->headerList,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"Header list invalid");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_HTTPHEADER,args->curlData->headerList)) {
-        curl_slist_free_all(args->curlData->headerList);
-        args->curlData->headerList=NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleSslVersion(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int  sslVersionIndex;
 
@@ -769,75 +838,46 @@ TclCurl_HandleSslVersion(TclCurlOptsArgs *args)
     return TCL_OK;
 }
 
-static int
-TclCurl_HandleQuoteList(TclCurlOptsArgs *args)
+/* Headers and diagnostics accept either standard output stream. */
+static FILE*
+tclcurl_file_output(TclCurlFile** slot, char* name)
 {
-    CURL *curlHandle = args->curlData->curl;
+    FILE* stream = stderr;
 
-    if(SetoptsList(args->interp,&args->curlData->quote,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"quote list invalid");
-        return TCL_ERROR;
+    if (!strcmp(name, "stdout")) {
+        stream = stdout;
+        name = NULL;
+    } else if (!*name || !strcmp(name, "stderr")) {
+        name = NULL;
     }
-    if (curl_easy_setopt(curlHandle,CURLOPT_QUOTE,args->curlData->quote)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"quote list invalid");
-        curl_slist_free_all(args->curlData->quote);
-        args->curlData->quote=NULL;
-        return TCL_ERROR;
-    }
+    tclcurl_file_set(slot, name, TCLCURL_FILE_WRITE | TCLCURL_FILE_TEXT);
+    return stream;
+}
+
+/* Without a header callback libcurl may invoke the Tcl body callback
+ * with the header stream as its client data. */
+static size_t
+tclcurl_file_write(char* ptr, size_t size, size_t count, void* stream)
+{
+    return fwrite(ptr, 1, size * count, (FILE *)stream);
+}
+
+static int
+TclCurl_HandleWriteHeader(TclCurlOptsArgs* args)
+{
+    struct curlObjData* data = args->curlData;
+    FILE* stream = tclcurl_file_output(&data->headerFile, Tcl_GetString(args->objv));
+
+    tclcurl_string_set(&data->headerVar, NULL);
+    curl_easy_setopt(data->curl, CURLOPT_HEADERFUNCTION, tclcurl_file_write);
+    curl_easy_setopt(data->curl, CURLOPT_HEADERDATA, stream);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandlePostQuoteList(TclCurlOptsArgs *args)
+TclCurl_HandleTimeCondition(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-
-    if(SetoptsList(args->interp,&args->curlData->postquote,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"postquote invalid");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_POSTQUOTE,args->curlData->postquote)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"postquote invalid");
-        curl_slist_free_all(args->curlData->postquote);
-        args->curlData->postquote=NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleWriteHeader(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-
-    Tcl_Free(args->curlData->headerFile);
-    args->curlData->headerFile=curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->headerFlag) {
-        if (args->curlData->headerHandle!=NULL) {
-            fclose(args->curlData->headerHandle);
-            args->curlData->headerHandle=NULL;
-        }
-        curl_easy_setopt(curlHandle,CURLOPT_HEADERDATA,NULL);
-    }
-    if ((strcmp(args->curlData->headerFile,""))&&(strcmp(args->curlData->headerFile,"stdout"))
-            &&(strcmp(args->curlData->headerFile,"stderr"))) {
-        args->curlData->headerFlag=1;
-    } else {
-        if ((strcmp(args->curlData->headerFile,"stdout"))) {
-            curl_easy_setopt(curlHandle,CURLOPT_HEADERDATA,stderr);
-        } else {
-            curl_easy_setopt(curlHandle,CURLOPT_HEADERDATA,stdout);
-        }
-        args->curlData->headerFlag=0;
-        args->curlData->headerFile=NULL;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleTimeCondition(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
     long longNumber=0;
     int  timeConditionIndex;
 
@@ -857,40 +897,21 @@ TclCurl_HandleTimeCondition(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleStderrFile(TclCurlOptsArgs *args)
+TclCurl_HandleStderrFile(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    struct curlObjData* data = args->curlData;
+    FILE* stream = tclcurl_file_output(&data->stderrFile, Tcl_GetString(args->objv));
 
-    Tcl_Free(args->curlData->stderrFile);
-    args->curlData->stderrFile=curlstrdup(Tcl_GetString(args->objv));
-    if ((strcmp(args->curlData->stderrFile,""))&&(strcmp(args->curlData->stderrFile,"stdout"))
-            &&(strcmp(args->curlData->stderrFile,"stderr"))) {
-        args->curlData->stderrFlag=1;
-    } else {
-        args->curlData->stderrFlag=0;
-        if (strcmp(args->curlData->stderrFile,"stdout")) {
-            curl_easy_setopt(curlHandle,CURLOPT_STDERR,stderr);
-        } else {
-            curl_easy_setopt(curlHandle,CURLOPT_STDERR,stdout);
-        }
-        args->curlData->stderrFile=NULL;
-    }
+    curl_easy_setopt(data->curl, CURLOPT_STDERR, stream);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleHeaderVar(TclCurlOptsArgs *args)
+TclCurl_HandleHeaderVar(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    if (args->curlData->headerFlag) {
-        if (args->curlData->headerHandle!=NULL) {
-            fclose(args->curlData->headerHandle);
-            args->curlData->headerHandle = NULL;
-        }
-        curl_easy_setopt(curlHandle,CURLOPT_HEADERDATA,NULL);
-        args->curlData->headerFlag = 0;
-    }
+    tclcurl_file_free(&args->curlData->headerFile);
     if (curl_easy_setopt(curlHandle,CURLOPT_HEADERFUNCTION,curlHeaderReader)) {
         return TCL_ERROR;
     }
@@ -904,20 +925,15 @@ TclCurl_HandleHeaderVar(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleBodyVar(TclCurlOptsArgs *args)
+TclCurl_HandleBodyVar(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    Tcl_Free(args->curlData->bodyVarName);
-    args->curlData->bodyVarName=curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->outFlag) {
-        if (args->curlData->outHandle!=NULL) {
-            fclose(args->curlData->outHandle);
-            args->curlData->outHandle=NULL;
-        }
-        curl_easy_setopt(curlHandle,CURLOPT_WRITEDATA,NULL);
+    tclcurl_body_set(args->curlData, Tcl_GetString(args->objv));
+    if (args->curlData->callbacks) {
+        tclcurl_string_set(&args->curlData->callbacks->writeProc, NULL);
     }
-    args->curlData->outFlag = 0;
+    tclcurl_file_free(&args->curlData->outFile);
     if (curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,curlBodyReader)) {
         return TCL_ERROR;
     }
@@ -928,13 +944,12 @@ TclCurl_HandleBodyVar(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleProgressProc(TclCurlOptsArgs *args)
+TclCurl_HandleProgressProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    Tcl_Free(args->curlData->progressProc);
-    args->curlData->progressProc=curlstrdup(Tcl_GetString(args->objv));
-    if (strcmp(args->curlData->progressProc,"")) {
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->progressProc, Tcl_GetString(args->objv));
+    if (strcmp(args->curlData->callbacks->progressProc,"")) {
         if (curl_easy_setopt(curlHandle,CURLOPT_XFERINFOFUNCTION,
                 curlProgressCallback)) {
             return TCL_ERROR;
@@ -952,32 +967,19 @@ TclCurl_HandleProgressProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleCancelTransVarName(TclCurlOptsArgs *args)
+TclCurl_HandleCancelTransVarName(TclCurlOptsArgs* args)
 {
-    if (args->curlData->cancelTransVarName) {
-        Tcl_UnlinkVar(args->interp,args->curlData->cancelTransVarName);
-        Tcl_Free(args->curlData->cancelTransVarName);
-    }
-    args->curlData->cancelTransVarName=curlstrdup(Tcl_GetString(args->objv));
-    Tcl_LinkVar(args->interp,args->curlData->cancelTransVarName,
-            (char *)&(args->curlData->cancelTrans),TCL_LINK_INT);
-    return TCL_OK;
+    return tclcurl_cancel_set(args->curlData, Tcl_GetString(args->objv));
 }
 
 static int
-TclCurl_HandleWriteProc(TclCurlOptsArgs *args)
+TclCurl_HandleWriteProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    args->curlData->writeProc = curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->outFlag) {
-        if (args->curlData->outHandle != NULL) {
-            fclose(args->curlData->outHandle);
-            args->curlData->outHandle = NULL;
-        }
-        curl_easy_setopt(curlHandle,CURLOPT_WRITEDATA,NULL);
-    }
-    args->curlData->outFlag = 0;
+    tclcurl_body_set(args->curlData, NULL);
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->writeProc, Tcl_GetString(args->objv));
+    tclcurl_file_free(&args->curlData->outFile);
     if (curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,curlWriteProcInvoke)) {
         curl_easy_setopt(curlHandle,CURLOPT_WRITEFUNCTION,NULL);
         return TCL_ERROR;
@@ -990,26 +992,20 @@ TclCurl_HandleWriteProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleReadProc(TclCurlOptsArgs *args)
+TclCurl_HandleReadProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    args->curlData->readProc=curlstrdup(Tcl_GetString(args->objv));
-    if (args->curlData->inFlag) {
-        if (args->curlData->inHandle!=NULL) {
-            fclose(args->curlData->inHandle);
-            args->curlData->inHandle=NULL;
-        }
-        curl_easy_setopt(curlHandle,CURLOPT_READDATA,NULL);
-    }
-    args->curlData->inFlag=0;
-    if (strcmp(args->curlData->readProc,"")) {
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->readProc, Tcl_GetString(args->objv));
+    tclcurl_file_free(&args->curlData->inFile);
+    if (strcmp(args->curlData->callbacks->readProc,"")) {
         if (curl_easy_setopt(curlHandle,CURLOPT_READFUNCTION,
                 curlReadProcInvoke)) {
             return TCL_ERROR;
         }
     } else {
         curl_easy_setopt(curlHandle,CURLOPT_READFUNCTION,NULL);
+        curl_easy_setopt(curlHandle,CURLOPT_READDATA,stdin);
         return TCL_OK;
     }
     if (curl_easy_setopt(curlHandle,CURLOPT_READDATA,args->curlData)) {
@@ -1019,9 +1015,9 @@ TclCurl_HandleReadProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleHttpVersion(TclCurlOptsArgs *args)
+TclCurl_HandleHttpVersion(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
     char* tmpStr = NULL;
     int httpVersionIndex;
 
@@ -1040,29 +1036,11 @@ TclCurl_HandleHttpVersion(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandlePrequoteList(TclCurlOptsArgs *args)
+TclCurl_HandleDebugProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    if(SetoptsList(args->interp,&args->curlData->prequote,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"prequote invalid");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_PREQUOTE,args->curlData->prequote)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"prequote invalid");
-        curl_slist_free_all(args->curlData->prequote);
-        args->curlData->prequote=NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleDebugProc(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-
-    args->curlData->debugProc=curlstrdup(Tcl_GetString(args->objv));
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->debugProc, Tcl_GetString(args->objv));
     if (curl_easy_setopt(curlHandle,CURLOPT_DEBUGFUNCTION,
             curlDebugProcInvoke)) {
         return TCL_ERROR;
@@ -1074,9 +1052,9 @@ TclCurl_HandleDebugProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleEncoding(TclCurlOptsArgs *args)
+TclCurl_HandleEncoding(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
     int encodingTableIndex;
 
     if (Tcl_GetIndexFromObj(args->interp, args->objv, encodingTable,
@@ -1097,9 +1075,9 @@ TclCurl_HandleEncoding(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleProxyType(TclCurlOptsArgs *args)
+TclCurl_HandleProxyType(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
     int proxyTypeIndex;
 
     if (Tcl_GetIndexFromObj(args->interp, args->objv, proxyTypeTable,
@@ -1136,36 +1114,17 @@ TclCurl_HandleProxyType(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleHttp200Aliases(TclCurlOptsArgs *args)
+TclCurl_HandleCommand(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-
-    if(SetoptsList(args->interp,&args->curlData->http200aliases,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"http200aliases invalid");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_HTTP200ALIASES,args->curlData->http200aliases)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"http200aliases invalid");
-        curl_slist_free_all(args->curlData->http200aliases);
-        args->curlData->http200aliases=NULL;
-        return TCL_ERROR;
-    }
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->command, Tcl_GetString(args->objv));
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleCommand(TclCurlOptsArgs *args)
+TclCurl_HandleHttpAuth(TclCurlOptsArgs* args)
 {
-    Tcl_Free(args->curlData->command);
-    args->curlData->command=curlstrdup(Tcl_GetString(args->objv));
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleHttpAuth(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int httpAuthMethodIndex;
 
@@ -1216,10 +1175,10 @@ TclCurl_HandleHttpAuth(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleProxyAuth(TclCurlOptsArgs *args)
+TclCurl_HandleProxyAuth(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int proxyAuthMethodIndex;
 
@@ -1264,10 +1223,10 @@ TclCurl_HandleProxyAuth(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleIpResolve(TclCurlOptsArgs *args)
+TclCurl_HandleIpResolve(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int ipResolveIndex;
 
@@ -1298,10 +1257,10 @@ TclCurl_HandleIpResolve(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleFtpSsl(TclCurlOptsArgs *args)
+TclCurl_HandleFtpSsl(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber = TclCurl_FTPSSLMethod(args->interp,args->objv);
 
     if (longNumber == -1) {
@@ -1320,7 +1279,7 @@ TclCurl_HandleFtpSsl(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleObsolete(TclCurlOptsArgs *args)
+TclCurl_HandleObsolete(TclCurlOptsArgs* args)
 {
     curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,
             args->def->errorMessage ? args->def->errorMessage : "option is obsolete");
@@ -1328,10 +1287,10 @@ TclCurl_HandleObsolete(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleFtpSslAuth(TclCurlOptsArgs *args)
+TclCurl_HandleFtpSslAuth(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int ftpSslAuthIndex;
 
@@ -1362,10 +1321,10 @@ TclCurl_HandleFtpSslAuth(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleFtpFileMethod(TclCurlOptsArgs *args)
+TclCurl_HandleFtpFileMethod(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int ftpFileMethodIndex;
 
@@ -1397,10 +1356,10 @@ TclCurl_HandleFtpFileMethod(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSshAuthTypes(TclCurlOptsArgs *args)
+TclCurl_HandleSshAuthTypes(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int sshAuthTypeIndex;
 
@@ -1447,10 +1406,10 @@ TclCurl_HandleSshAuthTypes(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandlePostRedir(TclCurlOptsArgs *args)
+TclCurl_HandlePostRedir(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int postRedirIndex;
 
@@ -1483,12 +1442,12 @@ TclCurl_HandlePostRedir(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleProtocolMask (TclCurlOptsArgs *args)
+TclCurl_HandleProtocolMask (TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj **protocols;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj** protocols;
     Tcl_Size protocols_c;
-    Tcl_Obj *tmpObjPtr;
+    Tcl_Obj* tmpObjPtr;
 
     if (Tcl_ListObjGetElements(args->interp,args->objv,&protocols_c,&protocols) == TCL_ERROR) {
         return TCL_ERROR;
@@ -1506,10 +1465,10 @@ TclCurl_HandleProtocolMask (TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleFtpSslCcc(TclCurlOptsArgs *args)
+TclCurl_HandleFtpSslCcc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber = TclCurl_FTPClearCommandChannelOpt(args->interp,args->objv);
 
     if (longNumber < 0) {
@@ -1527,9 +1486,9 @@ TclCurl_HandleFtpSslCcc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleSshKeyFunction(TclCurlOptsArgs *args)
+TclCurl_HandleSshKeyFunction(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
     if (curl_easy_setopt(curlHandle,CURLOPT_SSH_KEYFUNCTION,curlsshkeycallback)) {
         return TCL_ERROR;
@@ -1537,35 +1496,17 @@ TclCurl_HandleSshKeyFunction(TclCurlOptsArgs *args)
     if (curl_easy_setopt(curlHandle,CURLOPT_SSH_KEYDATA,args->curlData)) {
         return TCL_ERROR;
     }
-    args->curlData->sshkeycallProc=curlstrdup(Tcl_GetString(args->objv));
+    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->sshkeycallProc, Tcl_GetString(args->objv));
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleMailRcpt(TclCurlOptsArgs *args)
+TclCurl_HandleChunkBgnProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    if (SetoptsList(args->interp,&args->curlData->mailrcpt,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"mailrcpt invalid");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_MAIL_RCPT,args->curlData->mailrcpt)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"mailrcpt invalid");
-        curl_slist_free_all(args->curlData->mailrcpt);
-        args->curlData->mailrcpt=NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleChunkBgnProc(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-
-    args->curlData->chunkBgnProc = curlstrdup(Tcl_GetString(args->objv));
-    if (strcmp(args->curlData->chunkBgnProc,"")) {
+    tclcurl_string_set(&tclcurl_wildcard_get(args->curlData)->chunkBgnProc, Tcl_GetString(args->objv));
+    if (strcmp(args->curlData->wildcard->chunkBgnProc,"")) {
         if (curl_easy_setopt(curlHandle,CURLOPT_CHUNK_BGN_FUNCTION,curlChunkBgnProcInvoke)) {
             return TCL_ERROR;
         }
@@ -1580,23 +1521,27 @@ TclCurl_HandleChunkBgnProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleChunkBgnVar(TclCurlOptsArgs *args)
+TclCurl_HandleChunkBgnVar(TclCurlOptsArgs* args)
 {
-    args->curlData->chunkBgnVar=curlstrdup(Tcl_GetString(args->objv));
-    if (!strcmp(args->curlData->chunkBgnVar,"")) {
+    char* name = Tcl_GetString(args->objv);
+    if (!*name) {
         curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"invalid var name");
         return TCL_ERROR;
     }
+    tclcurl_string_set(&tclcurl_wildcard_get(args->curlData)->chunkBgnVar, name);
     return TCL_OK;
 }
 
 static int
-TclCurl_HandleChunkEndProc(TclCurlOptsArgs *args)
+TclCurl_HandleChunkEndProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    args->curlData->chunkEndProc=curlstrdup(Tcl_GetString(args->objv));
-    if (strcmp(args->curlData->chunkEndProc,"")) {
+    tclcurl_string_set(&tclcurl_wildcard_get(args->curlData)->chunkEndProc, Tcl_GetString(args->objv));
+    if (strcmp(args->curlData->wildcard->chunkEndProc,"")) {
+        if (curl_easy_setopt(curlHandle,CURLOPT_CHUNK_DATA,args->curlData)) {
+            return TCL_ERROR;
+        }
         if (curl_easy_setopt(curlHandle,CURLOPT_CHUNK_END_FUNCTION,
                 curlChunkEndProcInvoke)) {
             return TCL_ERROR;
@@ -1609,12 +1554,12 @@ TclCurl_HandleChunkEndProc(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleFnmatchProc(TclCurlOptsArgs *args)
+TclCurl_HandleFnmatchProc(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
+    CURL* curlHandle = args->curlData->curl;
 
-    args->curlData->fnmatchProc=curlstrdup(Tcl_GetString(args->objv));
-    if (strcmp(args->curlData->fnmatchProc,"")) {
+    tclcurl_string_set(&tclcurl_wildcard_get(args->curlData)->fnmatchProc, Tcl_GetString(args->objv));
+    if (strcmp(args->curlData->wildcard->fnmatchProc,"")) {
         if (curl_easy_setopt(curlHandle,CURLOPT_FNMATCH_FUNCTION,
                 curlfnmatchProcInvoke)) {
             return TCL_ERROR;
@@ -1629,30 +1574,12 @@ TclCurl_HandleFnmatchProc(TclCurlOptsArgs *args)
     return TCL_OK;
 }
 
-static int
-TclCurl_HandleResolveList(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-
-    if (SetoptsList(args->interp,&args->curlData->resolve,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"invalid list");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_RESOLVE,args->curlData->resolve)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"resolve list invalid");
-        curl_slist_free_all(args->curlData->resolve);
-        args->curlData->resolve=NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
 #ifdef CURL_PRE_8_22_0_DEPR
 static int
-TclCurl_HandleTlsAuthType(TclCurlOptsArgs *args)
+TclCurl_HandleTlsAuthType(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int tlsAuthTypeIndex;
 
@@ -1680,10 +1607,10 @@ TclCurl_HandleTlsAuthType(TclCurlOptsArgs *args)
 #endif
 
 static int
-TclCurl_HandleGssApiDelegation(TclCurlOptsArgs *args)
+TclCurl_HandleGssApiDelegation(TclCurlOptsArgs* args)
 {
-    CURL *curlHandle = args->curlData->curl;
-    Tcl_Obj *tmpObjPtr;
+    CURL* curlHandle = args->curlData->curl;
+    Tcl_Obj* tmpObjPtr;
     long longNumber=0;
     int gssApiDelegationIndex;
 
@@ -1710,25 +1637,7 @@ TclCurl_HandleGssApiDelegation(TclCurlOptsArgs *args)
 }
 
 static int
-TclCurl_HandleTelnetOptions(TclCurlOptsArgs *args)
-{
-    CURL *curlHandle = args->curlData->curl;
-
-    if (SetoptsList(args->interp,&args->curlData->telnetoptions,args->objv)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"invalid list");
-        return TCL_ERROR;
-    }
-    if (curl_easy_setopt(curlHandle,CURLOPT_TELNETOPTIONS,args->curlData->telnetoptions)) {
-        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,"telnetoptions list invalid");
-        curl_slist_free_all(args->curlData->telnetoptions);
-        args->curlData->telnetoptions = NULL;
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-TclCurl_HandleCainfoBlob(TclCurlOptsArgs *args)
+TclCurl_HandleCainfoBlob(TclCurlOptsArgs* args)
 {
 #if CURL_AT_LEAST_VERSION(7, 77, 0)
     if (SetoptBlob(args->interp,args->curlData->curl,CURLOPT_CAINFO_BLOB,args->curlOptsIndex,args->objv)) {

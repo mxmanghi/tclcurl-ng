@@ -61,7 +61,7 @@ MUST have a corresponding call to `cleanup` when the operation is complete.
 
 The `multiHandle` to use.
 
-# multiHandle addhandle ?easyHandle?
+# multiHandle addhandle easyHandle
 
 Each individual transfer is represented by an easy handle. You must create the
 easy handle, configure it with the appropriate options, and then add it to the
@@ -71,8 +71,13 @@ If the easy handle is not configured to use a shared or global DNS cache, it
 will use the DNS cache shared by all easy handles associated with the same
 multi handle.
 
-After an easy handle has been added to a multi stack, you must not call
-`perform` on that easy handle directly.
+An easy handle can belong to only one multi handle. While attached, its
+`configure`, `setopt`, `perform`, `reset`, `duphandle`, and `cleanup`
+commands return an error. Completion alone does not release membership;
+use `removehandle` first.
+
+Multi commands invoked recursively from a libcurl transfer callback return
+an error. Schedule membership changes after the callback returns.
 
 `multiHandle` is the value returned by the `curl::multiinit` call.
 
@@ -90,16 +95,18 @@ Possible return values are:
 :   Invalid multi handle.
 
 `2`
-:   Invalid easy handle. This may mean that it is not an easy handle, or that
-    it is already in use by this or by another multi handle.
+:   Invalid easy handle.
 
 `3`
 :   Out of memory.
 
 `4`
-:   You found a bug in TclCurl.
+:   Transfer preparation or an internal operation failed.
 
-# multiHandle removehandle ?easyHandle?
+`7`
+:   The easy handle is already attached or otherwise busy.
+
+# multiHandle removehandle easyHandle
 
 When a transfer is complete, or when you want to stop a transfer before it is
 complete, you can use the `removehandle` command. Once removed from the multi
@@ -213,6 +220,11 @@ A list with the following elements:
 If there are no messages in the queue, this command returns `{"" 0 0 0}`.
 
 # multiHandle cleanup
+
+Cleanup detaches the remaining easy handles and releases their transfer
+resources. Their Tcl commands remain available for reset or reuse. Deleting
+the multi command from a transfer callback defers destruction until libcurl
+returns and removes its automatic-transfer event source and queued events.
 
 This procedure must be the last one called for a multi stack. It is the
 counterpart of `curl::multiinit` and must be called with the same

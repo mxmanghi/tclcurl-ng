@@ -66,7 +66,7 @@ typedef enum {
     TCLCURL_INFO_COUNT
 } TclCurlGetInfoId;
 
-static const char *const getInfoTable[TCLCURL_INFO_COUNT + 1] = {
+static const char* const getInfoTable[TCLCURL_INFO_COUNT + 1] = {
 #define TCLCURL_GETINFO_TABLE_ENTRY(name, label) label,
     TCLCURL_GETINFO_LIST(TCLCURL_GETINFO_TABLE_ENTRY)
 #undef TCLCURL_GETINFO_TABLE_ENTRY
@@ -87,7 +87,7 @@ static const char *const getInfoTable[TCLCURL_INFO_COUNT + 1] = {
  *
  *---------------------------------------------------------------------*/
 static Tcl_Obj*
-curlGetInfo(Tcl_Interp *interp,CURL *curlHandle,int tableIndex) {
+curlGetInfo(Tcl_Interp* interp,CURL* curlHandle,int tableIndex) {
     char*                    charPtr;
     long                     longNumber;
     double                   doubleNumber;

@@ -32,6 +32,7 @@
 
 #include "tclcurl.h"
 #include "curl_mime.h"
+#include "multi.h"
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -46,20 +47,20 @@
     TCL_DECLARE_MUTEX(sslLock)
     TCL_DECLARE_MUTEX(connectLock)
 
-    void curlShareLockFunc  (CURL *handle, curl_lock_data data, curl_lock_access access, void *userptr);
-    void curlShareUnLockFunc(CURL *handle, curl_lock_data data, void *userptr);
+    void curlShareLockFunc  (CURL* handle, curl_lock_data data, curl_lock_access access, void* userptr);
+    void curlShareUnLockFunc(CURL* handle, curl_lock_data data, void* userptr);
 #endif
 #endif
 
-const static char *lockData[] = {
+const static char* lockData[] = {
     "cookies", "dns", (char *)NULL
 };
 
-const static char *shareCmd[] = {
+const static char* shareCmd[] = {
     "share", "unshare", "cleanup", (char *)NULL
 };
 
-const static char *versionInfoTable[] = {
+const static char* versionInfoTable[] = {
     "-version",    "-versionnum",    "-host",         "-features",
     "-sslversion", "-sslversionnum", "-libzversion",
     "-protocols",  (char *)NULL
@@ -89,12 +90,12 @@ static const char* const commandTable[TCLCURL_CMD_COUNT] = {
 #undef X
 };
 
-static struct shcurlObjData *
-curlGetShareDataFromToken(Tcl_Command token)
+static struct shcurlObjData*
+curlGetShareDataFromToken(Tcl_Command tcl_shared_cmd_token)
 {
     Tcl_CmdInfo info;
 
-    if ((token == NULL) || !Tcl_GetCommandInfoFromToken(token,&info)) {
+    if ((tcl_shared_cmd_token == NULL) || !Tcl_GetCommandInfoFromToken(tcl_shared_cmd_token,&info)) {
         return NULL;
     }
 
@@ -102,20 +103,20 @@ curlGetShareDataFromToken(Tcl_Command token)
 }
 
 static void
-curlLinkEasyToShare(struct curlObjData *curlData, struct shcurlObjData *shcurlData)
+curlLinkEasyToShare(struct curlObjData* curlData, struct shcurlObjData* shcurlData)
 {
-    curlData->shareToken = shcurlData->token;
+    curlData->tcl_shared_cmd_token = shcurlData->tcl_cmd_token;
     curlData->nextSharedHandle = shcurlData->users;
     shcurlData->users = curlData;
 }
 
 void
-curlDetachShareHandle(struct curlObjData *curlData)
+curlDetachShareHandle(struct curlObjData* curlData)
 {
-    struct shcurlObjData *shcurlData;
-    struct curlObjData **linkPtr;
+    struct shcurlObjData* shcurlData;
+    struct curlObjData** linkPtr;
 
-    if (curlData->shareToken == NULL) {
+    if (curlData->tcl_shared_cmd_token == NULL) {
         curlData->nextSharedHandle = NULL;
         return;
     }
@@ -124,7 +125,7 @@ curlDetachShareHandle(struct curlObjData *curlData)
         curl_easy_setopt(curlData->curl, CURLOPT_SHARE, NULL);
     }
 
-    shcurlData = curlGetShareDataFromToken(curlData->shareToken);
+    shcurlData = curlGetShareDataFromToken(curlData->tcl_shared_cmd_token);
     if (shcurlData != NULL) {
         for (linkPtr = &shcurlData->users; *linkPtr != NULL; linkPtr = &(*linkPtr)->nextSharedHandle) {
             if (*linkPtr == curlData) {
@@ -134,7 +135,7 @@ curlDetachShareHandle(struct curlObjData *curlData)
         }
     }
 
-    curlData->shareToken = NULL;
+    curlData->tcl_shared_cmd_token = NULL;
     curlData->nextSharedHandle = NULL;
 }
 
@@ -157,7 +158,7 @@ curlDetachShareHandle(struct curlObjData *curlData)
         Tcl_CreateObjCommand (interp,curlcmd,tclcurlproc,(ClientData)NULL,(Tcl_CmdDeleteProc *)NULL);
 
 EXTERN int
-Tclcurl_Init (Tcl_Interp *interp) {
+Tclcurl_Init (Tcl_Interp* interp) {
 
 #ifdef USE_TCL_STUBS
     if (Tcl_InitStubs(interp,"8.6-10",0)==NULL) {
@@ -203,24 +204,24 @@ Tclcurl_Init (Tcl_Interp *interp) {
  *----------------------------------------------------------------------
  */
 
-Tcl_Obj *
-curlCreateObjCmd (Tcl_Interp *interp,struct curlObjData  *curlData) {
+Tcl_Obj*
+curlCreateObjCmd (Tcl_Interp* interp,struct curlObjData*  curlData) {
     char                handleName[32];
     int                 i;
     Tcl_CmdInfo         info;
-    Tcl_Command         cmdToken;
+    Tcl_Command         tcl_cmd_token;
 
     /* We try with curl1, if it already exists with curl2...*/
     for (i=0;;i++) {
         snprintf(handleName,sizeof(handleName),"curl%d",i);
         if (!Tcl_GetCommandInfo(interp,handleName,&info)) {
-            cmdToken=Tcl_CreateObjCommand(interp,handleName,curlObjCmd,
+            tcl_cmd_token = Tcl_CreateObjCommand(interp,handleName,curlObjCmd,
                                 (ClientData)curlData,
                                 (Tcl_CmdDeleteProc *)curlDeleteCmd);
             break;
         }
     }
-    curlData->token=cmdToken;
+    curlData->tcl_cmd_token = tcl_cmd_token;
 
     return Tcl_NewStringObj(handleName,-1);
 }
@@ -243,24 +244,23 @@ curlCreateObjCmd (Tcl_Interp *interp,struct curlObjData  *curlData) {
  */
 
 int
-curlInitObjCmd (ClientData clientData,Tcl_Interp *interp,
-                int objc,Tcl_Obj *const objv[]) {
+curlInitObjCmd (ClientData clientData,Tcl_Interp* interp,
+                int objc,Tcl_Obj* const objv[]) {
 
-    Tcl_Obj             *resultPtr;
-    CURL                *curlHandle;
-    struct curlObjData  *curlData;
-    Tcl_Obj             *handleObj;
+    Tcl_Obj*            resultPtr;
+    CURL*               curlHandle;
+    struct curlObjData* curlData;
+    Tcl_Obj*            handleObj;
 
     curlData = (struct curlObjData *)Tcl_Alloc(sizeof(struct curlObjData));
     if (curlData == NULL) {
-        resultPtr=Tcl_NewStringObj("Couldn't allocate memory",-1);
+        resultPtr = Tcl_NewStringObj("Couldn't allocate memory",-1);
         Tcl_SetObjResult(interp,resultPtr);
         return TCL_ERROR;
     }
 
     memset(curlData, 0, sizeof(struct curlObjData));
     curlData->interp = interp;
-    curlData->postFieldSize = -1;
 
     /* This is required to be done when the package is loaded
      * and before any thread is created. It's not recommended to
@@ -272,7 +272,7 @@ curlInitObjCmd (ClientData clientData,Tcl_Interp *interp,
 
     curlHandle = curl_easy_init();
     if (curlHandle == NULL) {
-        resultPtr=Tcl_NewStringObj("Couldn't open curl handle",-1);
+        resultPtr = Tcl_NewStringObj("Couldn't open curl handle",-1);
         Tcl_SetObjResult(interp,resultPtr);
         return TCL_ERROR;
     }
@@ -290,8 +290,7 @@ curlInitObjCmd (ClientData clientData,Tcl_Interp *interp,
     return TCL_OK;
 }
 
-/*
- *----------------------------------------------------------------------
+/* ----------------------------------------------------------------------
  *
  * curlObjCmd --
  *
@@ -304,22 +303,30 @@ curlInitObjCmd (ClientData clientData,Tcl_Interp *interp,
  * Side effects:
  *  See the user documentation.
  *
- *----------------------------------------------------------------------
+ * ----------------------------------------------------------------------
  */
-int
-curlObjCmd (ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]) {
 
-    struct curlObjData     *curlData = (struct curlObjData *)clientData;
-    CURL                   *curlHandle=curlData->curl;
-    int                    tableIndex;
+static int
+curlDispatchObjCmd (ClientData clientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[])
+{
+    struct curlObjData* curlData = (struct curlObjData *)clientData;
+    CURL*               curlHandle = curlData->curl;
+    int                 tableIndex;
 
-    if (objc<2) {
+    if (objc < 2) {
         Tcl_WrongNumArgs (interp,1,objv,"option arg ?arg?");
         return TCL_ERROR;
     }
     if (Tcl_GetIndexFromObj 
             (interp,objv[1],commandTable,"option",TCL_EXACT,&tableIndex) == TCL_ERROR) {
+        return TCL_ERROR;
+    }
+
+    if (curlData->state != TCLCURL_IDLE			&&
+             tableIndex != TCLCURL_CMD_GETINFO	&&
+             tableIndex != TCLCURL_CMD_PAUSE	&&
+			 tableIndex != TCLCURL_CMD_RESUME) {
+        Tcl_SetObjResult(interp,Tcl_NewStringObj("handle is busy or attached to a multi handle",-1));
         return TCL_ERROR;
     }
 
@@ -340,14 +347,8 @@ curlObjCmd (ClientData clientData, Tcl_Interp *interp,
             }
             if (curlPerform(interp,curlHandle,curlData)) {
                 if (curlData->errorBuffer != NULL) {
-                    if (curlData->errorBufferKey == NULL) {
-                        Tcl_SetVar(interp,curlData->errorBufferName,
-                                          curlData->errorBuffer,0);
-                    } else {
-                        Tcl_SetVar2(interp,curlData->errorBufferName,
-                                           curlData->errorBufferKey,
-                                           curlData->errorBuffer,0);
-                    }
+                    Tcl_SetVar(interp, curlData->errorBuffer->varName,
+                               curlData->errorBuffer->buffer, 0);
                 }
                 return TCL_ERROR;
             }
@@ -371,7 +372,7 @@ curlObjCmd (ClientData clientData, Tcl_Interp *interp,
                 Tcl_WrongNumArgs(interp,2,objv,"");
                 return TCL_ERROR;
             }
-            Tcl_DeleteCommandFromToken (interp,curlData->token);
+            Tcl_DeleteCommandFromToken(interp,curlData->tcl_cmd_token);
             break;
         case TCLCURL_CMD_CONFIGURE:
             if (objc < 4 || objc % 2) {
@@ -422,6 +423,47 @@ curlObjCmd (ClientData clientData, Tcl_Interp *interp,
     return TCL_OK;
 }
 
+/* Keep command data alive if a Tcl callback deletes its command. */
+int
+curlObjCmd(ClientData clientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[]) {
+    struct curlObjData*   data = (struct curlObjData *)clientData;
+    struct curlMultiObjData* owner = data->multiOwner;
+    bool entered = (owner != NULL) && !owner->busy;
+    int result;
+
+    Tcl_Preserve(clientData);
+
+    if (owner != NULL) Tcl_Preserve(owner);
+    if (entered) owner->busy = 1;
+
+    result = curlDispatchObjCmd(clientData,interp,objc,objv);
+    if (entered) {
+        owner->busy = 0;
+        TclCurl_MultiReap(owner);
+    }
+
+    if (owner != NULL) Tcl_Release(owner);
+    Tcl_Release(clientData);
+
+    return result;
+}
+
+static void
+#if TCL_MAJOR_VERSION >= 9
+curlDestroyData (void* memory) {
+#else
+curlDestroyData (char* memory) {
+#endif
+    struct curlObjData* data = (struct curlObjData *)memory;
+    data->state = TCLCURL_DESTROYING;
+    curlDetachShareHandle(data);
+    curl_easy_cleanup(data->curl);
+    data->curl = NULL;
+    curlCloseFiles(data);
+    curlFreeSpace(data);
+    Tcl_Free((char *)memory);
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -439,14 +481,15 @@ curlObjCmd (ClientData clientData, Tcl_Interp *interp,
  */
 int
 curlDeleteCmd(ClientData clientData) {
-    struct curlObjData     *curlData=(struct curlObjData *)clientData;
-    CURL                   *curlHandle=curlData->curl;
-
-    curlDetachShareHandle(curlData);
-    curl_easy_cleanup(curlHandle);
-    curlFreeSpace(curlData);
-
-    Tcl_Free((char *)curlData);
+    struct curlObjData*     curlData=(struct curlObjData *)clientData;
+    Tcl_Preserve(curlData);
+    curlData->tcl_cmd_token = NULL;
+    curlData->deletePending = 1;
+    Tcl_EventuallyFree(curlData,curlDestroyData);
+    if (curlData->multiOwner != NULL && !curlData->multiOwner->busy) {
+        TclCurl_MultiDetach(curlData);
+    }
+    Tcl_Release(curlData);
 
     return TCL_OK;
 }
@@ -463,9 +506,9 @@ curlDeleteCmd(ClientData clientData) {
  */
 
 static int
-curlseek(void *instream, curl_off_t offset, int origin)
+curlseek(void* instream, curl_off_t offset, int origin)
 {
-    if (-1 == fseek((FILE *)instream, 0, origin)) {
+    if (fseek ((FILE *)instream, 0, origin) == -1) {
           return CURLIOE_FAILRESTART;
     }
     return CURLIOE_OK;
@@ -489,26 +532,30 @@ curlseek(void *instream, curl_off_t offset, int origin)
  *----------------------------------------------------------------------
  */
 int
-curlPerform(Tcl_Interp *interp,CURL *curlHandle,struct curlObjData *curlData) {
-    int         exitCode;
-    Tcl_Obj     *resultPtr;
+curlPerform(Tcl_Interp* interp,CURL* curlHandle,struct curlObjData* curlData) {
+    int      exitCode;
+    Tcl_Obj* resultPtr;
 
-    if (curlOpenFiles(interp,curlData)) {
+    if (curlData->errorBuffer) curlData->errorBuffer->buffer[0] = '\0';
+    curlData->state = TCLCURL_PREPARING;
+    if (curlOpenFiles(interp,curlData) || TclCurl_SetPostData(interp,curlData)) {
+        curlCloseFiles(curlData);
+        TclCurl_ResetPostData(curlData);
+        curlData->state = TCLCURL_IDLE;
         return TCL_ERROR;
     }
-    if (TclCurl_SetPostData(interp,curlData)) {
-        return TCL_ERROR;
-    }
+    curlData->state = TCLCURL_EASY_RUNNING;
     exitCode = curl_easy_perform(curlHandle);
     resultPtr = Tcl_NewIntObj(exitCode);
     Tcl_SetObjResult(interp,resultPtr);
     curlCloseFiles(curlData);
     TclCurl_ResetPostData(curlData);
-    if (curlData->bodyVarName) {
+    if (curlData->body) {
         curlSetBodyVarName(interp,curlData);
     }
-    if (curlData->command) {
-        Tcl_GlobalEval(interp,curlData->command);
+    curlData->state = TCLCURL_IDLE;
+    if (!curlData->deletePending && curlData->callbacks && curlData->callbacks->command) {
+        Tcl_GlobalEval(interp,curlData->callbacks->command);
     }
     return exitCode;
 }
@@ -531,8 +578,9 @@ curlPerform(Tcl_Interp *interp,CURL *curlHandle,struct curlObjData *curlData) {
  *
  *----------------------------------------------------------------------
  */
-int SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST objv) {
-    Tcl_Size  i,headerNumber;
+int SetoptsList(Tcl_Interp* interp,struct curl_slist** slistPtr,Tcl_Obj* CONST objv) {
+    Tcl_Size  i;
+    Tcl_Size  headerNumber;
     Tcl_Obj** headers;
 
     if (slistPtr != NULL) {
@@ -544,7 +592,7 @@ int SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST o
         return 1;
     }
 
-    struct curl_slist *tmpPtr = NULL;
+    struct curl_slist* tmpPtr = NULL;
     for (i = 0;i < headerNumber;i++) {
 
         /* as stated in curl_slist_append manual page the returned pointer
@@ -581,8 +629,8 @@ int SetoptsList(Tcl_Interp *interp,struct curl_slist **slistPtr,Tcl_Obj *CONST o
  */
 
 void
-curlErrorSetOpt(Tcl_Interp *interp,const char **configTable, int option, const char *parPtr) {
-    Tcl_Obj *resultPtr;
+curlErrorSetOpt(Tcl_Interp* interp,const char** configTable, int option, const char* parPtr) {
+    Tcl_Obj* resultPtr;
 
     resultPtr = Tcl_ObjPrintf("setting option %s: %s",configTable[option],parPtr);
     Tcl_SetObjResult(interp,resultPtr);
@@ -609,20 +657,21 @@ curlErrorSetOpt(Tcl_Interp *interp,const char **configTable, int option, const c
  *-----------------------------------------------------------------------
  */
 size_t
-curlHeaderReader(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
+curlHeaderReader(void* ptr,size_t size,size_t nmemb,FILE* curlDataPtr) {
 
-    char                *header=ptr;
-    struct curlObjData  *curlData=(struct curlObjData *)curlDataPtr;
+    char*                header=ptr;
+    struct curlObjData*  curlData=(struct curlObjData *)curlDataPtr;
     Tcl_RegExp           regExp;
 
-    const char          *startPtr;
-    const char          *endPtr;
+    const char*          startPtr;
+    const char*          endPtr;
 
-    char                *headerName;
-    char                *headerContent;
-    char                *httpStatus;
+    char*                headerName;
+    char*                headerContent;
+    char*                httpStatus;
 
-    int                  match,charLength;
+    int                  match;
+    int                  charLength;
 
     regExp=Tcl_RegExpCompile(curlData->interp,"(.*?)(?::\\s*)(.*?)(\\r*)(\\n)");
     match=Tcl_RegExpExec(curlData->interp,regExp,header,header);
@@ -667,6 +716,68 @@ curlHeaderReader(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
     return size*nmemb;
 }
 
+/* Accumulated bytes belong to one transfer. Only the variable name is
+ * carried over to a duplicate handle. */
+void
+tclcurl_body_set(struct curlObjData* data, char* name)
+{
+    TclCurlBody* body = data->body;
+
+    if (body) {
+        Tcl_Free(body->varName);
+        Tcl_Free(body->memory);
+        Tcl_Free((char *)body);
+        data->body = NULL;
+    }
+    if (name) {
+        body = (TclCurlBody *)Tcl_Alloc(sizeof(*body));
+        body->varName = curlstrdup(name);
+        body->memory = NULL;
+        body->size = 0;
+        data->body = body;
+    }
+}
+
+static void
+tclcurl_cancel_release(Tcl_Interp* interp, TclCurlCancel* cancel)
+{
+    if (cancel && --cancel->references == 0) {
+        Tcl_UnlinkVar(interp, cancel->varName);
+        Tcl_Free(cancel->varName);
+        Tcl_Free((char *)cancel);
+    }
+}
+
+int
+tclcurl_cancel_set(struct curlObjData* data, char* name)
+{
+    TclCurlCancel* cancel = NULL;
+
+    if (data->cancel && !strcmp(data->cancel->varName, name)) return TCL_OK;
+    if (*name) {
+        cancel = (TclCurlCancel *)Tcl_Alloc(sizeof(*cancel));
+        cancel->varName = curlstrdup(name);
+        cancel->requested = 0;
+        cancel->references = 1;
+        if (Tcl_LinkVar(data->interp, name, (char *)&cancel->requested, TCL_LINK_INT) != TCL_OK) {
+            Tcl_Free(cancel->varName);
+            Tcl_Free((char *)cancel);
+            return TCL_ERROR;
+        }
+    }
+    tclcurl_cancel_release(data->interp, data->cancel);
+    data->cancel = cancel;
+    return TCL_OK;
+}
+
+static int
+tclcurl_cancel_requested(TclCurlCancel* cancel)
+{
+    if (!cancel || !cancel->requested) return 0;
+    cancel->requested = 0;
+    return 1;
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -690,17 +801,17 @@ curlHeaderReader(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
  *-----------------------------------------------------------------------
  */
 size_t
-curlBodyReader(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
+curlBodyReader(void* ptr,size_t size,size_t nmemb,FILE* curlDataPtr) {
 
-    register int realsize = size * nmemb;
-    struct MemoryStruct *mem = &(((struct curlObjData *)curlDataPtr)->bodyVar);
+    TclCurlBody* body = ((struct curlObjData *)curlDataPtr)->body;
+    size_t bytes;
 
-    mem->memory = (char *)Tcl_Realloc(mem->memory,mem->size + realsize);
-    if (mem->memory) {
-        memcpy(&(mem->memory[mem->size]), ptr, realsize);
-        mem->size += realsize;
-    }
-    return realsize;
+    if (!size || !nmemb || nmemb > (TCL_SIZE_MAX - body->size) / size) return 0;
+    bytes = size * nmemb;
+    body->memory = Tcl_Realloc(body->memory, body->size + bytes);
+    memcpy(body->memory + body->size, ptr, bytes);
+    body->size += bytes;
+    return bytes;
 }
 
 /*
@@ -727,21 +838,16 @@ curlBodyReader(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
  *-----------------------------------------------------------------------
  */
 int
-curlProgressCallback(void *clientData,curl_off_t dltotal,curl_off_t dlnow,
+curlProgressCallback(void* clientData,curl_off_t dltotal,curl_off_t dlnow,
         curl_off_t ultotal,curl_off_t ulnow) {
 
-    struct curlObjData    *curlData=(struct curlObjData *)clientData;
-    Tcl_Obj               *tclProcPtr;
+    struct curlObjData*    curlData=(struct curlObjData *)clientData;
+    Tcl_Obj*               tclProcPtr;
 
-    if (curlData->cancelTransVarName) {
-        if (curlData->cancelTrans) {
-            curlData->cancelTrans=0;
-            return -1;
-        }
-    }
+    if (tclcurl_cancel_requested(curlData->cancel)) return -1;
 
     tclProcPtr = Tcl_NewListObj(0, 0);
-    Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewStringObj(curlData->progressProc, -1));
+    Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewStringObj(curlData->callbacks->progressProc, -1));
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)dltotal));
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)dlnow));
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)ultotal));
@@ -779,7 +885,7 @@ curlProgressCallback(void *clientData,curl_off_t dltotal,curl_off_t dlnow,
  *-----------------------------------------------------------------------
  */
 size_t
-curlWriteProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
+curlWriteProcInvoke(void* ptr,size_t size,size_t nmemb,FILE* curlDataPtr) {
     register int realsize = size * nmemb;
     struct curlObjData* curlData = (struct curlObjData *)curlDataPtr;
     register int        curl_retcode;
@@ -790,15 +896,10 @@ curlWriteProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
     Tcl_Obj**           objList;
     int                 i;
 
-    if (curlData->cancelTransVarName) {
-        if (curlData->cancelTrans) {
-            curlData->cancelTrans = 0;
-            return -1;
-        }
-    }
+    if (tclcurl_cancel_requested(curlData->cancel)) return -1;
 
     curl_retcode = realsize;
-    if (Tcl_SplitList(curlData->interp,curlData->writeProc,&argcPtr,&argvPtr) != TCL_OK) {
+    if (Tcl_SplitList(curlData->interp,curlData->callbacks->writeProc,&argcPtr,&argvPtr) != TCL_OK) {
         return -1;
     }
 
@@ -843,21 +944,16 @@ curlWriteProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
  *-----------------------------------------------------------------------
  */
 size_t
-curlReadProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
+curlReadProcInvoke(void* ptr,size_t size,size_t nmemb,FILE* curlDataPtr) {
     register int realsize = size * nmemb;
-    struct curlObjData  *curlData=(struct curlObjData *)curlDataPtr;
-    Tcl_Obj             *tclProcPtr;
-    Tcl_Obj             *readDataPtr;
-    unsigned char       *readBytes;
+    struct curlObjData*  curlData=(struct curlObjData *)curlDataPtr;
+    Tcl_Obj*             tclProcPtr;
+    Tcl_Obj*             readDataPtr;
+    unsigned char*       readBytes;
     Tcl_Size             sizeRead;
 
-    if (curlData->cancelTransVarName) {
-        if (curlData->cancelTrans) {
-            curlData->cancelTrans=0;
-            return CURL_READFUNC_ABORT;
-        }
-    }
-    tclProcPtr=Tcl_ObjPrintf("%s %d",curlData->readProc,realsize);
+    if (tclcurl_cancel_requested(curlData->cancel)) return CURL_READFUNC_ABORT;
+    tclProcPtr=Tcl_ObjPrintf("%s %d",curlData->callbacks->readProc,realsize);
     Tcl_IncrRefCount(tclProcPtr);
     if (Tcl_EvalObjEx(curlData->interp,tclProcPtr,TCL_EVAL_GLOBAL)!=TCL_OK) {
         Tcl_DecrRefCount(tclProcPtr);
@@ -888,67 +984,67 @@ curlReadProcInvoke(void *ptr,size_t size,size_t nmemb,FILE *curlDataPtr) {
  *-----------------------------------------------------------------------
  */
 long
-curlChunkBgnProcInvoke (const void *transfer_info, void *curlDataPtr, int remains) {
-    struct curlObjData             *curlData=(struct curlObjData *)curlDataPtr;
-    Tcl_Obj                        *tclProcPtr;
+curlChunkBgnProcInvoke (const void* transfer_info, void* curlDataPtr, int remains) {
+    struct curlObjData*             curlData=(struct curlObjData *)curlDataPtr;
+    Tcl_Obj*                        tclProcPtr;
     int                             i;
-    const struct curl_fileinfo     *fileinfoPtr=(const struct curl_fileinfo *)transfer_info;
+    const struct curl_fileinfo*     fileinfoPtr=(const struct curl_fileinfo *)transfer_info;
 
-    if (curlData->chunkBgnVar==NULL) {
-        curlData->chunkBgnVar=curlstrdup("fileData");
+    if (curlData->wildcard->chunkBgnVar==NULL) {
+        curlData->wildcard->chunkBgnVar=curlstrdup("fileData");
     }
 
-    Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filename",
+    Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filename",
             fileinfoPtr->filename,0);
 
     switch(fileinfoPtr->filetype) {
         case 0:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","file",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","file",0);
             break;
         case 1:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","directory",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","directory",0);
             break;
         case 2:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","symlink",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","symlink",0);
             break;
         case 3:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","device block",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","device block",0);
             break;
         case 4:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","device char",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","device char",0);
             break;
         case 5:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","named pipe",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","named pipe",0);
             break;
         case 6:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","socket",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","socket",0);
             break;
         case 7:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","door",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","door",0);
             break;
         case 8:
-            Tcl_SetVar2(curlData->interp,curlData->chunkBgnVar,"filetype","error",0);
+            Tcl_SetVar2(curlData->interp,curlData->wildcard->chunkBgnVar,"filetype","error",0);
             break;
     }
 
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"time",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"time",
             Tcl_NewLongObj(fileinfoPtr->time),0);
 
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"perm",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"perm",
             Tcl_NewIntObj(fileinfoPtr->perm),0);
 
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"uid",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"uid",
             Tcl_NewIntObj(fileinfoPtr->uid),0);
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"gid",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"gid",
             Tcl_NewIntObj(fileinfoPtr->gid),0);
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"size",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"size",
             Tcl_NewLongObj(fileinfoPtr->size),0);
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"hardlinks",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"hardlinks",
             Tcl_NewIntObj(fileinfoPtr->hardlinks),0);
-    Tcl_SetVar2Ex(curlData->interp,curlData->chunkBgnVar,"flags",
+    Tcl_SetVar2Ex(curlData->interp,curlData->wildcard->chunkBgnVar,"flags",
             Tcl_NewIntObj(fileinfoPtr->flags),0);
 
-    tclProcPtr=Tcl_ObjPrintf("%s %d",curlData->chunkBgnProc,remains);
+    tclProcPtr=Tcl_ObjPrintf("%s %d",curlData->wildcard->chunkBgnProc,remains);
     Tcl_IncrRefCount(tclProcPtr);
     if (Tcl_EvalObjEx(curlData->interp,tclProcPtr,TCL_EVAL_GLOBAL)!=TCL_OK) {
         Tcl_DecrRefCount(tclProcPtr);
@@ -985,13 +1081,13 @@ curlChunkBgnProcInvoke (const void *transfer_info, void *curlDataPtr, int remain
  *-----------------------------------------------------------------------
  */
 long
-curlChunkEndProcInvoke (void *curlDataPtr) {
+curlChunkEndProcInvoke (void* curlDataPtr) {
 
-    struct curlObjData      *curlData=(struct curlObjData *)curlDataPtr;
-    Tcl_Obj                 *tclProcPtr;
+    struct curlObjData*      curlData=(struct curlObjData *)curlDataPtr;
+    Tcl_Obj*                 tclProcPtr;
     int                      i;
 
-    tclProcPtr=Tcl_NewStringObj(curlData->chunkEndProc,-1);
+    tclProcPtr=Tcl_NewStringObj(curlData->wildcard->chunkEndProc,-1);
     Tcl_IncrRefCount(tclProcPtr);
     if (Tcl_EvalObjEx(curlData->interp,tclProcPtr,TCL_EVAL_GLOBAL)!=TCL_OK) {
         Tcl_DecrRefCount(tclProcPtr);
@@ -1025,13 +1121,13 @@ curlChunkEndProcInvoke (void *curlDataPtr) {
  *-----------------------------------------------------------------------
  */
 int
-curlfnmatchProcInvoke(void *curlDataPtr, const char *pattern, const char *filename) {
+curlfnmatchProcInvoke(void* curlDataPtr, const char* pattern, const char* filename) {
 
-    struct curlObjData      *curlData=(struct curlObjData *)curlDataPtr;
-    Tcl_Obj                 *tclProcPtr;
+    struct curlObjData*      curlData=(struct curlObjData *)curlDataPtr;
+    Tcl_Obj*                 tclProcPtr;
     int                      i;
 
-    tclProcPtr=Tcl_ObjPrintf("%s %s %s",curlData->fnmatchProc,pattern,filename);
+    tclProcPtr=Tcl_ObjPrintf("%s %s %s",curlData->wildcard->fnmatchProc,pattern,filename);
     Tcl_IncrRefCount(tclProcPtr);
     if (Tcl_EvalObjEx(curlData->interp,tclProcPtr,TCL_EVAL_GLOBAL)!=TCL_OK) {
         Tcl_DecrRefCount(tclProcPtr);
@@ -1069,10 +1165,10 @@ curlfnmatchProcInvoke(void *curlDataPtr, const char *pattern, const char *filena
  *
  *-----------------------------------------------------------------------
  */
-Tcl_Obj *
-curlsshkeyextract(Tcl_Interp *interp,const struct curl_khkey *key) {
+Tcl_Obj*
+curlsshkeyextract(Tcl_Interp* interp,const struct curl_khkey* key) {
 
-    Tcl_Obj         *keyObjPtr;
+    Tcl_Obj*         keyObjPtr;
 
     keyObjPtr=Tcl_NewListObj(0,(Tcl_Obj **)NULL);
 
@@ -1117,21 +1213,22 @@ curlsshkeyextract(Tcl_Interp *interp,const struct curl_khkey *key) {
  *-----------------------------------------------------------------------
  */
 size_t
-curlsshkeycallback(CURL *curl ,const struct curl_khkey *knownkey,
-        const struct curl_khkey *foundkey, enum curl_khmatch match,void *curlDataPtr) {
+curlsshkeycallback(CURL* curl ,const struct curl_khkey* knownkey,
+        const struct curl_khkey* foundkey, enum curl_khmatch match,void* curlDataPtr) {
 
-    struct curlObjData  *tclcurlDataPtr=(struct curlObjData *)curlDataPtr;
-    Tcl_Interp          *interp;
+    struct curlObjData*  tclcurlDataPtr=(struct curlObjData *)curlDataPtr;
+    Tcl_Interp*          interp;
 
-    Tcl_Obj             *objv[4];
-    Tcl_Obj             *returnObjPtr;
+    Tcl_Obj*             objv[4];
+    Tcl_Obj*             returnObjPtr;
 
     int                  action;
-    int                  i, result;
+    int                  i;
+    int                  result;
 
     interp=tclcurlDataPtr->interp;
 
-    objv[0]=Tcl_NewStringObj(tclcurlDataPtr->sshkeycallProc,-1);
+    objv[0]=Tcl_NewStringObj(tclcurlDataPtr->callbacks->sshkeycallProc,-1);
     objv[1]=curlsshkeyextract(interp,knownkey);
     objv[2]=curlsshkeyextract(interp,foundkey);
 
@@ -1193,20 +1290,15 @@ curlsshkeycallback(CURL *curl ,const struct curl_khkey *knownkey,
  *-----------------------------------------------------------------------
  */
 int
-curlDebugProcInvoke(CURL *curlHandle, curl_infotype infoType,
-        char * dataPtr, size_t size, void  *curlDataPtr) {
-    struct curlObjData  *curlData=(struct curlObjData *)curlDataPtr;
-    Tcl_Obj             *objv[3];
+curlDebugProcInvoke(CURL* curlHandle, curl_infotype infoType,
+        char*  dataPtr, size_t size, void*  curlDataPtr) {
+    struct curlObjData*  curlData=(struct curlObjData *)curlDataPtr;
+    Tcl_Obj*             objv[3];
     int                  i;
 
-    if (curlData->cancelTransVarName) {
-        if (curlData->cancelTrans) {
-            curlData->cancelTrans=0;
-            return -1;
-        }
-    }
+    if (tclcurl_cancel_requested(curlData->cancel)) return -1;
 
-    objv[0]=Tcl_NewStringObj(curlData->debugProc,-1);
+    objv[0]=Tcl_NewStringObj(curlData->callbacks->debugProc,-1);
     objv[1]=Tcl_NewIntObj(infoType);
     objv[2]=Tcl_NewByteArrayObj((const unsigned char *)dataPtr,size);
     for (i=0;i<3;i++) Tcl_IncrRefCount(objv[i]);
@@ -1214,6 +1306,60 @@ curlDebugProcInvoke(CURL *curlHandle, curl_infotype infoType,
     for (i=0;i<3;i++) Tcl_DecrRefCount(objv[i]);
 
     return 0;
+}
+
+static TclCurlCallbacks*
+tclcurl_callbacks_copy(const TclCurlCallbacks* source)
+{
+    TclCurlCallbacks* copy;
+
+    if (!source) return NULL;
+    copy = (TclCurlCallbacks *)Tcl_Alloc(sizeof(*copy));
+    copy->progressProc = curlstrdup(source->progressProc);
+    copy->writeProc = curlstrdup(source->writeProc);
+    copy->readProc = curlstrdup(source->readProc);
+    copy->debugProc = curlstrdup(source->debugProc);
+    copy->sshkeycallProc = curlstrdup(source->sshkeycallProc);
+    copy->command = curlstrdup(source->command);
+    return copy;
+}
+
+static void
+tclcurl_callbacks_free(TclCurlCallbacks* data)
+{
+    if (!data) return;
+    Tcl_Free(data->progressProc);
+    Tcl_Free(data->writeProc);
+    Tcl_Free(data->readProc);
+    Tcl_Free(data->debugProc);
+    Tcl_Free(data->sshkeycallProc);
+    Tcl_Free(data->command);
+    Tcl_Free((char *)data);
+}
+
+static TclCurlWildcard*
+tclcurl_wildcard_copy(const TclCurlWildcard* source)
+{
+    TclCurlWildcard* copy;
+
+    if (!source) return NULL;
+    copy = (TclCurlWildcard *)Tcl_Alloc(sizeof(*copy));
+    copy->chunkBgnProc = curlstrdup(source->chunkBgnProc);
+    copy->chunkBgnVar = curlstrdup(source->chunkBgnVar);
+    copy->chunkEndProc = curlstrdup(source->chunkEndProc);
+    copy->fnmatchProc = curlstrdup(source->fnmatchProc);
+    return copy;
+}
+
+static void
+tclcurl_wildcard_free(TclCurlWildcard* data)
+{
+    if (!data) return;
+    Tcl_Free(data->chunkBgnProc);
+    Tcl_Free(data->chunkBgnVar);
+    Tcl_Free(data->chunkEndProc);
+    Tcl_Free(data->fnmatchProc);
+    Tcl_Free((char *)data);
 }
 
 /*
@@ -1235,49 +1381,20 @@ curlDebugProcInvoke(CURL *curlHandle, curl_infotype infoType,
  *----------------------------------------------------------------------
  */
 void
-curlFreeSpace(struct curlObjData *curlData) {
+curlFreeSpace(struct curlObjData* curlData) {
 
-    curl_slist_free_all(curlData->headerList);
-    curl_slist_free_all(curlData->quote);
-    curl_slist_free_all(curlData->prequote);
-    curl_slist_free_all(curlData->postquote);
-
-    Tcl_Free(curlData->outFile);
-    Tcl_Free(curlData->inFile);
-    Tcl_Free(curlData->postFields);
-    Tcl_Free(curlData->proxy);
-    Tcl_Free(curlData->errorBuffer);
-    Tcl_Free(curlData->errorBufferName);
-    Tcl_Free(curlData->errorBufferKey);
-    Tcl_Free(curlData->stderrFile);
-    Tcl_Free(curlData->randomFile);
+    tclcurl_lists_free(curlData->lists);
+    tclcurl_file_free(&curlData->outFile);
+    tclcurl_file_free(&curlData->inFile);
+    tclcurl_file_free(&curlData->headerFile);
+    tclcurl_file_free(&curlData->stderrFile);
+    TclCurl_FreePostData(curlData);
+    tclcurl_errorbuffer_free(curlData->errorBuffer);
     Tcl_Free(curlData->headerVar);
-    Tcl_Free(curlData->bodyVarName);
-    if (curlData->bodyVar.memory) {
-        Tcl_Free(curlData->bodyVar.memory);
-    }
-    Tcl_Free(curlData->progressProc);
-    if (curlData->cancelTransVarName) {
-        Tcl_UnlinkVar(curlData->interp,curlData->cancelTransVarName);
-        Tcl_Free(curlData->cancelTransVarName);
-    }
-    Tcl_Free(curlData->writeProc);
-    Tcl_Free(curlData->readProc);
-    Tcl_Free(curlData->debugProc);
-    curl_slist_free_all(curlData->http200aliases);
-    Tcl_Free(curlData->sshkeycallProc);
-    curl_slist_free_all(curlData->mailrcpt);
-    Tcl_Free(curlData->chunkBgnProc);
-    Tcl_Free(curlData->chunkBgnVar);
-    Tcl_Free(curlData->chunkEndProc);
-    Tcl_Free(curlData->fnmatchProc);
-    curl_slist_free_all(curlData->resolve);
-    curl_slist_free_all(curlData->telnetoptions);
-    if (curlData->mime != NULL) {
-        curl_mime_free(curlData->mime);
-    }
-
-    Tcl_Free(curlData->command);
+    tclcurl_body_set(curlData, NULL);
+    tclcurl_cancel_release(curlData->interp, curlData->cancel);
+    tclcurl_callbacks_free(curlData->callbacks);
+    tclcurl_wildcard_free(curlData->wildcard);
 }
 
 /*
@@ -1300,42 +1417,48 @@ curlFreeSpace(struct curlObjData *curlData) {
  *----------------------------------------------------------------------
  */
 int
-curlDupHandle(Tcl_Interp *interp, struct curlObjData *curlData,
-        int objc, Tcl_Obj *const objv[]) {
+curlDupHandle(Tcl_Interp* interp, struct curlObjData* curlData,
+        int objc, Tcl_Obj* const objv[]) {
 
-    CURL                *newCurlHandle;
-    Tcl_Obj             *result;
-    struct curlObjData  *newCurlData;
-    Tcl_Obj             *handleObj;
+    CURL*                newCurlHandle;
+    Tcl_Obj*             result;
+    struct curlObjData*  newCurlData;
+    Tcl_Obj*             handleObj;
 
     newCurlHandle=curl_easy_duphandle(curlData->curl);
-    if (newCurlHandle==NULL) {
+    if (newCurlHandle == NULL) {
         result=Tcl_NewStringObj("Couldn't create new handle.",-1);
         Tcl_SetObjResult(interp,result);
         return TCL_ERROR;
     }
 
-    newCurlData=(struct curlObjData *)Tcl_Alloc(sizeof(struct curlObjData));
-
-    curlCopyCurlData(curlData,newCurlData);
-    newCurlData->curl=newCurlHandle;
-    if (newCurlData->shareToken != NULL) {
-        struct shcurlObjData *shcurlData = curlGetShareDataFromToken(newCurlData->shareToken);
+    newCurlData = (struct curlObjData *)Tcl_Alloc(sizeof(*newCurlData));
+    memset(newCurlData, 0, sizeof(*newCurlData));
+    newCurlData->curl = newCurlHandle;
+    newCurlData->interp = interp;
+    if (curlCopyCurlData(curlData, newCurlData) != TCL_OK) {
+        curl_easy_cleanup(newCurlHandle);
+        curlFreeSpace(newCurlData);
+        Tcl_Free((char *)newCurlData);
+        return TCL_ERROR;
+    }
+    if (newCurlData->tcl_shared_cmd_token != NULL) {
+        struct shcurlObjData* 
+				shcurlData = curlGetShareDataFromToken(newCurlData->tcl_shared_cmd_token);
 
         if (shcurlData == NULL) {
             curl_easy_cleanup(newCurlHandle);
             curlFreeSpace(newCurlData);
             Tcl_Free((char *) newCurlData);
-            result=Tcl_NewStringObj("Couldn't duplicate handle with deleted share handle.",-1);
+            result = Tcl_NewStringObj("Couldn't duplicate handle with deleted share handle.",-1);
             Tcl_SetObjResult(interp,result);
             return TCL_ERROR;
         }
         curlLinkEasyToShare(newCurlData, shcurlData);
     }
-    handleObj=curlCreateObjCmd(interp,newCurlData);
+    handleObj = curlCreateObjCmd(interp,newCurlData);
 
     Tcl_SetObjResult(interp,handleObj);
-
     return TCL_OK;
 }
 
@@ -1360,29 +1483,18 @@ curlDupHandle(Tcl_Interp *interp, struct curlObjData *curlData,
  *----------------------------------------------------------------------
  */
 int
-curlResetHandle(Tcl_Interp *interp, struct curlObjData *curlData)  {
-    struct curlObjData   *tmpPtr=
-                    (struct curlObjData *)Tcl_Alloc(sizeof(struct curlObjData));
-
-    tmpPtr->curl       = curlData->curl;
-    tmpPtr->token      = curlData->token;
-    tmpPtr->interp     = curlData->interp;
-    tmpPtr->shareToken = NULL;
-    tmpPtr->nextSharedHandle = NULL;
+curlResetHandle(Tcl_Interp* interp, struct curlObjData* curlData)  {
+    CURL* curl = curlData->curl;
+    Tcl_Command tcl_cmd_token = curlData->tcl_cmd_token;
 
     curlDetachShareHandle(curlData);
-
+    curlCloseFiles(curlData);
+    curl_easy_reset(curl);
     curlFreeSpace(curlData);
-    memset(curlData, 0, sizeof(struct curlObjData));
-
-    curlData->curl       = tmpPtr->curl;
-    curlData->token      = tmpPtr->token;
-    curlData->interp     = tmpPtr->interp;
-    curlData->postFieldSize = -1;
-
-    curl_easy_reset(curlData->curl);
-
-    Tcl_Free((char *)tmpPtr);
+    memset(curlData, 0, sizeof(*curlData));
+    curlData->curl = curl;
+    curlData->tcl_cmd_token = tcl_cmd_token;
+    curlData->interp = interp;
 
     return TCL_OK;
 
@@ -1408,10 +1520,10 @@ curlResetHandle(Tcl_Interp *interp, struct curlObjData *curlData)  {
  *----------------------------------------------------------------------
  */
 int
-curlVersion (ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]) {
+curlVersion (ClientData clientData, Tcl_Interp* interp,
+    int objc,Tcl_Obj* const objv[]) {
 
-    Tcl_Obj     *versionPtr;
+    Tcl_Obj*     versionPtr;
 
     versionPtr=Tcl_ObjPrintf("TclCurl Version %s (%s)",TclCurlVersion,
                                                  curl_version());
@@ -1441,11 +1553,11 @@ curlVersion (ClientData clientData, Tcl_Interp *interp,
  *----------------------------------------------------------------------
  */
 int
-curlEscape(ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]) {
+curlEscape(ClientData clientData, Tcl_Interp* interp,
+    int objc,Tcl_Obj* const objv[]) {
 
-    Tcl_Obj        *resultObj;
-    char           *escapedStr;
+    Tcl_Obj*        resultObj;
+    char*           escapedStr;
 
     escapedStr=curl_easy_escape(NULL,Tcl_GetString(objv[1]),0);
 
@@ -1482,11 +1594,11 @@ curlEscape(ClientData clientData, Tcl_Interp *interp,
  *----------------------------------------------------------------------
  */
 int
-curlUnescape(ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]) {
+curlUnescape(ClientData clientData, Tcl_Interp* interp,
+    int objc,Tcl_Obj* const objv[]) {
 
-    Tcl_Obj        *resultObj;
-    char           *unescapedStr;
+    Tcl_Obj*        resultObj;
+    char*           unescapedStr;
 
     unescapedStr=curl_easy_unescape(NULL,Tcl_GetString(objv[1]),0,NULL);
     if (!unescapedStr) {
@@ -1521,13 +1633,13 @@ curlUnescape(ClientData clientData, Tcl_Interp *interp,
  *----------------------------------------------------------------------
  */
 int
-curlVersionInfo (ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]) {
+curlVersionInfo (ClientData clientData, Tcl_Interp* interp,
+    int objc,Tcl_Obj* const objv[]) {
 
     int                            tableIndex;
     int                            i;
-    curl_version_info_data        *infoPtr;
-    Tcl_Obj                       *resultObjPtr=NULL;
+    curl_version_info_data*        infoPtr;
+    Tcl_Obj*                       resultObjPtr=NULL;
 
     if (objc!=2) {
         resultObjPtr=Tcl_NewStringObj("usage: curl::versioninfo -option",-1);
@@ -1635,219 +1747,210 @@ curlVersionInfo (ClientData clientData, Tcl_Interp *interp,
     return TCL_OK;
 }
 
-/*
- *----------------------------------------------------------------------
- *
- * curlCopyCurlData --
- *
- *  This function copies the contents of a curlData struct into another.
- *
- * Parameters:
- *  curlDataOld: The original one.
- *  curlDataNew: The new one
- *
- * Results:
- *  A standard Tcl result.
- *
- * Side effects:
- *  See the user documentation.
- *
- *----------------------------------------------------------------------
- */
+/* Only named files are owned here. Configuration survives transfers,
+ * while the stream is open only during a transfer. */
+
+struct TclCurlFile {
+    char*       name;
+    FILE*       stream;
+    unsigned    flags;
+};
+
+static TclCurlFile*
+tclcurl_file_new(char* name, unsigned flags)
+{
+    TclCurlFile* file = (TclCurlFile *)Tcl_Alloc(sizeof(*file));
+
+    file->name = curlstrdup(name);
+    file->stream = NULL;
+    file->flags = flags;
+    return file;
+}
+
+static TclCurlFile*
+tclcurl_file_copy(const TclCurlFile* file)
+{
+    return file ? tclcurl_file_new(file->name, file->flags) : NULL;
+}
+
+static void
+tclcurl_file_close(TclCurlFile* file)
+{
+    if (file && file->stream) {
+        fclose(file->stream);
+        file->stream = NULL;
+    }
+}
+
+void
+tclcurl_file_free(TclCurlFile** slot)
+{
+    TclCurlFile* file = *slot;
+
+    if (file) {
+        tclcurl_file_close(file);
+        Tcl_Free(file->name);
+        Tcl_Free((char *)file);
+        *slot = NULL;
+    }
+}
+
+/* Options can only be changed on idle handles. */
+void
+tclcurl_file_set(TclCurlFile** slot, char* name, unsigned flags)
+{
+    tclcurl_file_free(slot);
+    if (name) {
+        *slot = tclcurl_file_new(name, flags);
+    }
+}
+
+/* curl_easy_duphandle copies callback data pointers verbatim. Rebind
+ * only active Tcl callbacks, leaving FILE destinations alone. */
+static int
+tclcurl_callbacks_rebind(struct curlObjData* data)
+{
+    TclCurlCallbacks* cb = data->callbacks;
+    TclCurlWildcard* wild = data->wildcard;
+    CURL* curl = data->curl;
+    CURLcode code;
+
+    if ((data->body || (cb && cb->writeProc)) &&
+            (code = curl_easy_setopt(curl, CURLOPT_WRITEDATA, data))) goto error;
+    if (data->headerVar &&
+            (code = curl_easy_setopt(curl, CURLOPT_HEADERDATA, data))) goto error;
+    if (cb) {
+        if (cb->readProc && *cb->readProc &&
+                (code = curl_easy_setopt(curl, CURLOPT_READDATA, data))) goto error;
+        if (cb->progressProc &&
+                (code = curl_easy_setopt(curl, CURLOPT_XFERINFODATA, data))) goto error;
+        if (cb->debugProc &&
+                (code = curl_easy_setopt(curl, CURLOPT_DEBUGDATA, data))) goto error;
+        if (cb->sshkeycallProc &&
+                (code = curl_easy_setopt(curl, CURLOPT_SSH_KEYDATA, data))) goto error;
+    }
+    if (wild) {
+        if ((wild->chunkBgnProc || wild->chunkEndProc) &&
+                (code = curl_easy_setopt(curl, CURLOPT_CHUNK_DATA, data))) goto error;
+        if (wild->fnmatchProc &&
+                (code = curl_easy_setopt(curl, CURLOPT_FNMATCH_DATA, data))) goto error;
+    }
+    return TCL_OK;
+
+error:
+    Tcl_SetObjResult(data->interp, Tcl_NewStringObj(curl_easy_strerror(code), -1));
+    return TCL_ERROR;
+}
+
+/* Start with a zeroed, unpublished handle. Every acquired resource can
+ * be released by curlFreeSpace even if a later copy fails. */
 int
-curlCopyCurlData (struct curlObjData *curlDataOld,
-                      struct curlObjData *curlDataNew) {
+curlCopyCurlData(struct curlObjData* source, struct curlObjData* copy)
+{
+    copy->tcl_shared_cmd_token = source->tcl_shared_cmd_token;
+    copy->transferText = source->transferText;
+    copy->anyAuthFlag = source->anyAuthFlag;
+    copy->outFile = tclcurl_file_copy(source->outFile);
+    copy->inFile = tclcurl_file_copy(source->inFile);
+    copy->headerFile = tclcurl_file_copy(source->headerFile);
+    copy->stderrFile = tclcurl_file_copy(source->stderrFile);
+    copy->headerVar = curlstrdup(source->headerVar);
+    if (source->body) tclcurl_body_set(copy, source->body->varName);
+    copy->callbacks = tclcurl_callbacks_copy(source->callbacks);
+    copy->wildcard = tclcurl_wildcard_copy(source->wildcard);
+    copy->cancel = source->cancel;
+    if (copy->cancel) copy->cancel->references++;
 
-    /* This takes care of the int and long values */
-    memcpy(curlDataNew, curlDataOld, sizeof(struct curlObjData));
+    if (source->errorBuffer &&
+            tclcurl_errorbuffer_set(copy, source->errorBuffer->varName) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (tclcurl_lists_copy(copy, source->lists) != TCL_OK) {
+        Tcl_SetObjResult(copy->interp, Tcl_NewStringObj("Could not duplicate option lists", -1));
+        return TCL_ERROR;
+    }
+    if (tclcurl_callbacks_rebind(copy) != TCL_OK) return TCL_ERROR;
+    return TclCurl_CopyPostData(copy->interp, source, copy);
+}
 
-    /* Some of the data doesn't get copied */
+static int
+tclcurl_file_open(Tcl_Interp* interp, struct curlObjData* data,
+        TclCurlFile* file, CURLoption option)
+{
+    int writing;
+    int text;
+    CURLcode code;
+#ifdef _WIN32
+    Tcl_DString nativeString;
+    TCHAR* nativeFile;
+#endif
 
-    curlDataNew->headerList=NULL;
-    curlDataNew->quote=NULL;
-    curlDataNew->prequote=NULL;
-    curlDataNew->postquote=NULL;
-    curlDataNew->outHandle=NULL;
-    curlDataNew->outFlag=0;
-    curlDataNew->inHandle=NULL;
-    curlDataNew->inFlag=0;
-    curlDataNew->headerHandle=NULL;
-    curlDataNew->headerFlag=0;
-    curlDataNew->stderrHandle=NULL;
-    curlDataNew->stderrFlag=0;
-    curlDataNew->http200aliases=NULL;
-    curlDataNew->mailrcpt=NULL;
-    curlDataNew->resolve=NULL;
-    curlDataNew->telnetoptions=NULL;
-    curlDataNew->mime=NULL;
+    if (!file) {
+        return TCL_OK;
+    }
+    writing = file->flags & TCLCURL_FILE_WRITE;
+    text = (file->flags & TCLCURL_FILE_TEXT) || data->transferText == 1;
+#ifdef _WIN32
+    nativeFile = Tcl_WinUtfToTChar(file->name, -1, &nativeString);
+    file->stream = _tfopen(nativeFile, writing ? (text ? _T("w") : _T("wb"))
+                                             : (text ? _T("r") : _T("rb")));
+    Tcl_DStringFree(&nativeString);
+#else
+    file->stream = fopen(file->name, writing ? (text ? "w" : "wb")
+                                            : (text ? "r" : "rb"));
+#endif
+    if (!file->stream) {
+        Tcl_SetObjResult(interp, Tcl_ObjPrintf("Couldn't open file %s", file->name));
+        return TCL_ERROR;
+    }
 
-    /* The strings need a special treatment. */
-
-    curlDataNew->outFile=curlstrdup(curlDataOld->outFile);
-    curlDataNew->inFile=curlstrdup(curlDataOld->inFile);
-    curlDataNew->postFields=curlstrdup(curlDataOld->postFields);
-    curlDataNew->proxy=curlstrdup(curlDataOld->proxy);
-    curlDataNew->errorBuffer=curlstrdup(curlDataOld->errorBuffer);
-    curlDataNew->errorBufferName=curlstrdup(curlDataOld->errorBufferName);
-    curlDataNew->errorBufferKey=curlstrdup(curlDataOld->errorBufferKey);
-    curlDataNew->headerFile=curlstrdup(curlDataOld->headerFile);
-    curlDataNew->stderrFile=curlstrdup(curlDataOld->stderrFile);
-    curlDataNew->randomFile=curlstrdup(curlDataOld->randomFile);
-    curlDataNew->headerVar=curlstrdup(curlDataOld->headerVar);
-    curlDataNew->bodyVarName=curlstrdup(curlDataOld->bodyVarName);
-    curlDataNew->progressProc=curlstrdup(curlDataOld->progressProc);
-    curlDataNew->cancelTransVarName=curlstrdup(curlDataOld->cancelTransVarName);
-    curlDataNew->writeProc=curlstrdup(curlDataOld->writeProc);
-    curlDataNew->readProc=curlstrdup(curlDataOld->readProc);
-    curlDataNew->debugProc=curlstrdup(curlDataOld->debugProc);
-    curlDataNew->command=curlstrdup(curlDataOld->command);
-    curlDataNew->sshkeycallProc=curlstrdup(curlDataOld->sshkeycallProc);
-    curlDataNew->chunkBgnProc=curlstrdup(curlDataOld->chunkBgnProc);
-    curlDataNew->chunkBgnVar=curlstrdup(curlDataOld->chunkBgnVar);
-    curlDataNew->chunkEndProc=curlstrdup(curlDataOld->chunkEndProc);
-    curlDataNew->fnmatchProc=curlstrdup(curlDataOld->fnmatchProc);
-
-    curlDataNew->bodyVar.memory=(char *)Tcl_Alloc(curlDataOld->bodyVar.size);
-    memcpy(curlDataNew->bodyVar.memory,curlDataOld->bodyVar.memory
-            ,curlDataOld->bodyVar.size);
-    curlDataNew->bodyVar.size=curlDataOld->bodyVar.size;
-
+    code = curl_easy_setopt(data->curl, option, file->stream);
+    if (code == CURLE_OK && option == CURLOPT_READDATA && data->anyAuthFlag) {
+        code = curl_easy_setopt(data->curl, CURLOPT_SEEKFUNCTION, curlseek);
+        if (code == CURLE_OK) {
+            code = curl_easy_setopt(data->curl, CURLOPT_SEEKDATA, file->stream);
+        }
+    }
+    if (code != CURLE_OK) {
+        Tcl_SetObjResult(interp, Tcl_NewStringObj(curl_easy_strerror(code), -1));
+        return TCL_ERROR;
+    }
     return TCL_OK;
 }
 
-/*
- *----------------------------------------------------------------------
- *
- * curlOpenFiles --
- *
- *	Before doing a transfer with the easy interface or adding an easy
- *	handle to a multi one, this function takes care of opening all
- *	necessary files for the transfer.
- *
- * Parameters:
- *	curlData: The pointer to the struct with the transfer data.
- *
- * Results:
- *	'0' all went well, '1' in case of error.
- *
- *----------------------------------------------------------------------
- */
+/* Both easy and multi callers close partially opened sets on failure. */
 int
-curlOpenFiles(Tcl_Interp *interp,struct curlObjData *curlData) {
-
-    if (curlData->outFlag) {
-        if (curlOpenFile(interp,curlData->outFile,&(curlData->outHandle),1,curlData->transferText)) {
-            return 1;
-        }
-        curl_easy_setopt(curlData->curl,CURLOPT_WRITEDATA,curlData->outHandle);
-    }
-    if (curlData->inFlag) {
-        if (curlOpenFile(interp,curlData->inFile,&(curlData->inHandle),0,curlData->transferText)) {
-            return 1;
-        }
-        curl_easy_setopt(curlData->curl,CURLOPT_READDATA,curlData->inHandle);
-        if (curlData->anyAuthFlag) {
-            curl_easy_setopt(curlData->curl,CURLOPT_SEEKFUNCTION,(curl_seek_callback)curlseek);
-            curl_easy_setopt(curlData->curl,CURLOPT_SEEKDATA,curlData->inHandle);
-        }
-    }
-    if (curlData->headerFlag) {
-        if (curlOpenFile(interp,curlData->headerFile,&(curlData->headerHandle),1,1)) {
-            return 1;
-        }
-        curl_easy_setopt(curlData->curl,CURLOPT_HEADERDATA,curlData->headerHandle);
-    }
-    if (curlData->stderrFlag) {
-        if (curlOpenFile(interp,curlData->stderrFile,&(curlData->stderrHandle),1,1)) {
-            return 1;
-        }
-        curl_easy_setopt(curlData->curl,CURLOPT_STDERR,curlData->stderrHandle);
-    }
-    return 0;
-
+curlOpenFiles(Tcl_Interp* interp, struct curlObjData* data)
+{
+    return tclcurl_file_open(interp, data, data->outFile, CURLOPT_WRITEDATA)
+        || tclcurl_file_open(interp, data, data->inFile, CURLOPT_READDATA)
+        || tclcurl_file_open(interp, data, data->headerFile, CURLOPT_HEADERDATA)
+        || tclcurl_file_open(interp, data, data->stderrFile, CURLOPT_STDERR);
 }
 
-/*----------------------------------------------------------------------
- *
- * curlCloseFiles --
- *
- *  Closes the files opened during a transfer.
- *
- * Parameters:
- *	curlData: The pointer to the struct with the transfer data.
- *
- *----------------------------------------------------------------------
- */
+static void
+tclcurl_file_detach(CURL* curl, TclCurlFile* file, CURLoption option, FILE* fallback)
+{
+    if (!file || !file->stream) {
+        return;
+    }
+    if (curl) {
+        curl_easy_setopt(curl, option, fallback);
+        if (option == CURLOPT_READDATA) {
+            curl_easy_setopt(curl, CURLOPT_SEEKDATA, NULL);
+            curl_easy_setopt(curl, CURLOPT_SEEKFUNCTION, NULL);
+        }
+    }
+    tclcurl_file_close(file);
+}
+
 void
-curlCloseFiles(struct curlObjData *curlData) {
-    if (curlData->outHandle!=NULL) {
-        fclose(curlData->outHandle);
-        curlData->outHandle=NULL;
-    }
-    if (curlData->inHandle!=NULL) {
-        fclose(curlData->inHandle);
-        curlData->inHandle=NULL;
-    }
-    if (curlData->headerHandle!=NULL) {
-        fclose(curlData->headerHandle);
-        curlData->headerHandle=NULL;
-    }
-    if (curlData->stderrHandle!=NULL) {
-        fclose(curlData->stderrHandle);
-        curlData->stderrHandle=NULL;
-    }
-}
-
-/*----------------------------------------------------------------------
- *
- * curlOpenFile --
- *
- *  Opens a file to be used during a transfer.
- *
- * Parameter:
- *  fileName: name of the file.
- *  handle: the handle for the file
- *  writing: '0' if reading, '1' if writing.
- *  text:    '0' if binary, '1' if text.
- *
- * Results:
- *  '0' all went well, '1' in case of error.
- *----------------------------------------------------------------------
- */
-int
-curlOpenFile(Tcl_Interp *interp,char *fileName, FILE **handle, int writing, int text) {
-    Tcl_Obj *resultObjPtr;
-
-#ifdef _WIN32
-    Tcl_DString  nativeString;
-    TCHAR       *nativeFile=Tcl_WinUtfToTChar(fileName,-1,&nativeString);
-#endif
-
-    if (*handle!=NULL) {
-        fclose(*handle);
-    }
-    if (writing==1) {
-#ifdef _WIN32
-        *handle=_tfopen(nativeFile, text==1 ? _T("w") : _T("wb"));
-#else
-        *handle=fopen(fileName, text==1 ? "w" : "wb");
-#endif
-    } else {
-#ifdef _WIN32
-        *handle=_tfopen(nativeFile, text==1 ? _T("r") : _T("rb"));
-#else
-        *handle=fopen(fileName, text==1 ? "r" : "rb");
-#endif
-    }
-#ifdef _WIN32
-    Tcl_DStringFree(&nativeString);
-#endif
-    if (*handle==NULL) {
-        resultObjPtr=Tcl_ObjPrintf("Couldn't open file %s",fileName);
-        Tcl_SetObjResult(interp,resultObjPtr);
-        return 1;
-    }
-    return 0;
+curlCloseFiles(struct curlObjData* data)
+{
+    tclcurl_file_detach(data->curl, data->outFile, CURLOPT_WRITEDATA, stdout);
+    tclcurl_file_detach(data->curl, data->inFile, CURLOPT_READDATA, stdin);
+    tclcurl_file_detach(data->curl, data->headerFile, CURLOPT_HEADERDATA, stdout);
+    tclcurl_file_detach(data->curl, data->stderrFile, CURLOPT_STDERR, stderr);
 }
 
 /*----------------------------------------------------------------------
@@ -1863,19 +1966,20 @@ curlOpenFile(Tcl_Interp *interp,char *fileName, FILE **handle, int writing, int 
  *----------------------------------------------------------------------
  */
 void
-curlSetBodyVarName(Tcl_Interp *interp,struct curlObjData *curlDataPtr) {
-    Tcl_Obj* bodyVarNameObjPtr;
-    Tcl_Obj* bodyVarObjPtr;
+curlSetBodyVarName(Tcl_Interp* interp,struct curlObjData* curlDataPtr) {
+    TclCurlBody* body = curlDataPtr->body;
+    Tcl_Obj* name = Tcl_NewStringObj(body->varName, -1);
+    Tcl_Obj* value = Tcl_NewByteArrayObj((unsigned char *)body->memory, body->size);
 
-    bodyVarNameObjPtr=Tcl_NewStringObj(curlDataPtr->bodyVarName,-1);
-    bodyVarObjPtr=Tcl_NewByteArrayObj((unsigned char *)curlDataPtr->bodyVar.memory,
-            curlDataPtr->bodyVar.size);
-
-    Tcl_ObjSetVar2(interp,bodyVarNameObjPtr,(Tcl_Obj *)NULL,bodyVarObjPtr,0);
-
-    Tcl_Free(curlDataPtr->bodyVar.memory);
-    curlDataPtr->bodyVar.memory = NULL;
-    curlDataPtr->bodyVar.size = 0;
+    /* A variable trace may reconfigure a just-detached multi handle. */
+    Tcl_Free(body->memory);
+    body->memory = NULL;
+    body->size = 0;
+    Tcl_IncrRefCount(name);
+    Tcl_IncrRefCount(value);
+    Tcl_ObjSetVar2(interp, name, NULL, value, 0);
+    Tcl_DecrRefCount(value);
+    Tcl_DecrRefCount(name);
 }
 
 /*----------------------------------------------------------------------
@@ -1891,9 +1995,9 @@ curlSetBodyVarName(Tcl_Interp *interp,struct curlObjData *curlDataPtr) {
  *
  *----------------------------------------------------------------------
  */
-char
-*curlstrdup (char *old) {
-    char    *tmpPtr;
+char*
+curlstrdup (char* old) {
+    char*    tmpPtr;
 
     if (old == NULL) {
         return NULL;
@@ -1920,24 +2024,24 @@ char
  *
  *----------------------------------------------------------------------
  */
-Tcl_Obj *
-curlCreateShareObjCmd (Tcl_Interp *interp,struct shcurlObjData  *shcurlData) {
+Tcl_Obj*
+curlCreateShareObjCmd (Tcl_Interp* interp,struct shcurlObjData*  shcurlData) {
     char                shandleName[32];
     int                 i;
     Tcl_CmdInfo         info;
-    Tcl_Command         cmdToken;
+    Tcl_Command         tcl_cmd_token;
 
     /* We try with scurl1, if it already exists with scurl2...*/
     for (i=1;;i++) {
         snprintf(shandleName,sizeof(shandleName),"scurl%d",i);
         if (!Tcl_GetCommandInfo(interp,shandleName,&info)) {
-            cmdToken=Tcl_CreateObjCommand(interp,shandleName,curlShareObjCmd,
+            tcl_cmd_token = Tcl_CreateObjCommand(interp,shandleName,curlShareObjCmd,
                                 (ClientData)shcurlData,
                                 (Tcl_CmdDeleteProc *)curlCleanUpShareCmd);
             break;
         }
     }
-    shcurlData->token=cmdToken;
+    shcurlData->tcl_cmd_token = tcl_cmd_token;
 
     return Tcl_NewStringObj(shandleName,-1);
 }
@@ -1960,13 +2064,13 @@ curlCreateShareObjCmd (Tcl_Interp *interp,struct shcurlObjData  *shcurlData) {
  */
 
 int
-curlShareInitObjCmd (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]) {
+curlShareInitObjCmd (ClientData clientData, Tcl_Interp* interp,
+        int objc,Tcl_Obj* const objv[]) {
 
-    Tcl_Obj               *resultPtr;
-    CURLSH                *shcurlHandle;
-    struct shcurlObjData  *shcurlData;
-    Tcl_Obj               *shandleObj;
+    Tcl_Obj*               resultPtr;
+    CURLSH*                shcurlHandle;
+    struct shcurlObjData*  shcurlData;
+    Tcl_Obj*               shandleObj;
 
     shcurlData=(struct shcurlObjData *)Tcl_Alloc(sizeof(struct shcurlObjData));
     if (shcurlData == NULL) {
@@ -2014,8 +2118,8 @@ curlShareInitObjCmd (ClientData clientData, Tcl_Interp *interp,
  */
 
 void
-curlShareLockFunc (CURL *handle, curl_lock_data data, curl_lock_access access,
-                   void *userptr) {
+curlShareLockFunc (CURL* handle, curl_lock_data data, curl_lock_access access,
+                   void* userptr) {
 
     switch(data) {
         case CURL_LOCK_DATA_COOKIE:
@@ -2050,7 +2154,7 @@ curlShareLockFunc (CURL *handle, curl_lock_data data, curl_lock_access access,
  *----------------------------------------------------------------------
  */
 void
-curlShareUnLockFunc(CURL *handle, curl_lock_data data, void *userptr) {
+curlShareUnLockFunc(CURL* handle, curl_lock_data data, void* userptr) {
 
     switch(data) {
         case CURL_LOCK_DATA_COOKIE:
@@ -2089,12 +2193,13 @@ curlShareUnLockFunc(CURL *handle, curl_lock_data data, void *userptr) {
  *----------------------------------------------------------------------
  */
 int
-curlShareObjCmd (ClientData clientData, Tcl_Interp *interp,
-                 int objc,Tcl_Obj *const objv[]) {
+curlShareObjCmd (ClientData clientData, Tcl_Interp* interp,
+                 int objc,Tcl_Obj* const objv[]) {
 
-    struct shcurlObjData     *shcurlData = (struct shcurlObjData *)clientData;
-    CURLSH                   *shcurlHandle = shcurlData->shandle;
-    int                       tableIndex, dataIndex;
+    struct shcurlObjData*     shcurlData = (struct shcurlObjData *)clientData;
+    CURLSH*                   shcurlHandle = shcurlData->shandle;
+    int                       tableIndex;
+    int                       dataIndex;
     int                       dataToLock=0;
 
     if (objc<2) {
@@ -2141,7 +2246,7 @@ curlShareObjCmd (ClientData clientData, Tcl_Interp *interp,
                     Tcl_NewStringObj("Share handle is still attached to one or more easy handles.", -1));
                 return TCL_ERROR;
             }
-            Tcl_DeleteCommandFromToken(interp,shcurlData->token);
+            Tcl_DeleteCommandFromToken(interp,shcurlData->tcl_cmd_token);
             break;
     }
     return TCL_OK;
@@ -2164,14 +2269,14 @@ curlShareObjCmd (ClientData clientData, Tcl_Interp *interp,
  */
 int
 curlCleanUpShareCmd(ClientData clientData) {
-    struct shcurlObjData     *shcurlData=(struct shcurlObjData *)clientData;
-    CURLSH                   *shcurlHandle=shcurlData->shandle;
-    struct curlObjData       *curlData = shcurlData->users;
+    struct shcurlObjData*     shcurlData=(struct shcurlObjData *)clientData;
+    CURLSH*                   shcurlHandle=shcurlData->shandle;
+    struct curlObjData*       curlData = shcurlData->users;
 
     while (curlData != NULL) {
-        struct curlObjData *next = curlData->nextSharedHandle;
+        struct curlObjData* next = curlData->nextSharedHandle;
 
-        curlData->shareToken = NULL;
+        curlData->tcl_shared_cmd_token = NULL;
         curlData->nextSharedHandle = NULL;
         if (curlData->curl != NULL) {
             curl_easy_setopt(curlData->curl, CURLOPT_SHARE, NULL);
@@ -2199,9 +2304,9 @@ curlCleanUpShareCmd(ClientData clientData) {
  *----------------------------------------------------------------------
  */
 int
-curlErrorStrings (Tcl_Interp *interp, Tcl_Obj *const objv,int type) {
+curlErrorStrings (Tcl_Interp* interp, Tcl_Obj* const objv,int type) {
 
-    Tcl_Obj               *resultPtr;
+    Tcl_Obj*               resultPtr;
     int                    errorCode;
 
     if (Tcl_GetIntFromObj(interp,objv,&errorCode)) {
@@ -2245,8 +2350,8 @@ curlErrorStrings (Tcl_Interp *interp, Tcl_Obj *const objv,int type) {
  *----------------------------------------------------------------------
  */
 int
-curlEasyStringError (ClientData clientData, Tcl_Interp *interp, 
-                     int objc,Tcl_Obj *const objv[]) {
+curlEasyStringError (ClientData clientData, Tcl_Interp* interp,
+                     int objc,Tcl_Obj* const objv[]) {
 
     if (objc<2) {
         Tcl_WrongNumArgs(interp,1,objv,"errorCode");
@@ -2277,8 +2382,8 @@ curlEasyStringError (ClientData clientData, Tcl_Interp *interp,
  *----------------------------------------------------------------------
  */
 int
-curlShareStringError (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]) {
+curlShareStringError (ClientData clientData, Tcl_Interp* interp,
+        int objc,Tcl_Obj* const objv[]) {
 
     if (objc<2) {
         Tcl_WrongNumArgs(interp,1,objv,"errorCode");
@@ -2309,8 +2414,8 @@ curlShareStringError (ClientData clientData, Tcl_Interp *interp,
  *----------------------------------------------------------------------
  */
 int
-curlMultiStringError (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]) {
+curlMultiStringError (ClientData clientData, Tcl_Interp* interp,
+        int objc,Tcl_Obj* const objv[]) {
 
     if (objc<2) {
         Tcl_WrongNumArgs(interp,1,objv,"errorCode");

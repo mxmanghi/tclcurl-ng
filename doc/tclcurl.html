@@ -803,28 +803,95 @@ zero, the library uses <code>strlen()</code> to determine the data size.</p>
 <p>Makes TclCurl perform an HTTP <code>multipart&#47;form-data</code> <code>POST</code> request. The
 data to send is described through a Tcl list.</p>
 <p><strong>This is the only case where the data is reset after a transfer.</strong></p>
-<p>Each part consists of at least a <strong>NAME</strong> and a <strong>CONTENTS</strong> part. If the
-part is used for file upload, it may also contain <strong>CONTENT-TYPE</strong> and
-<strong>FILENAME</strong> information.</p>
-<p>The list must contain a <strong>&#8216;name&#8217;</strong> tag followed by the section name. The
-section value can then be described with <strong>&#8216;value&#8217;</strong>, followed by a string
-containing the data to post, <strong>&#8216;file&#8217;</strong>, followed by the name of the file
-to post, or <strong>&#8216;contenttype&#8217;</strong>, followed by the content type
-(<code>text&#47;plain</code>, <code>image&#47;jpg</code>, and so on). You can also supply an alternate
-file name with <strong>&#8216;filename&#8217;</strong>. This is useful if the server checks whether
-the provided file name is valid, or if you want to include the full path
-of the file being posted. You can also post the contents of a variable as
-if it were a file by using <strong>&#8216;bufferName&#8217;</strong> and <strong>&#8216;buffer&#8217;</strong>, or use
+<p>Each occurrence appends one part to the root MIME container. Its argument
+is a Tcl list of attribute&#47;value pairs. Use <strong>&#8216;name&#8217;</strong> for a form field&#8217;s
+name and <strong>&#8216;contents&#8217;</strong> for text, <strong>&#8216;buffer&#8217;</strong> for binary data, or <strong>&#8216;file&#8217;</strong>
+for the path of a file to upload. Names are normally needed for HTTP form
+fields; parts inside a general MIME message need not have names.</p>
+<p><strong>&#8216;contenttype&#8217;</strong> sets the individual part&#8217;s media type, such as
+<code>text&#47;plain</code> or <code>image&#47;png</code>. <strong>&#8216;filename&#8217;</strong> overrides the advertised
+filename without changing the local path. <strong>&#8216;bufferName&#8217;</strong> also sets the
+advertised filename, and can be combined with <strong>&#8216;buffer&#8217;</strong>. Use
 <strong>&#8216;filecontent&#8217;</strong> followed by a file name to read that file and use its
-contents as data.</p>
+contents as data. An <strong>&#8216;encoder&#8217;</strong> tag instructs libcurl to encode the data
+using one of these encodings: &#8216;binary&#8217; (data unchanged, header added),
+&#8216;8bit&#8217; (data unchanged, header added), &#8216;7bit&#8217; (data unchanged but checked
+to be 7bit representable, header added), &#8216;base64&#8217; (data converted to base64
+encoding then split in CRLF terminated lines of at most 76 characters),
+&#8216;quoted-printable&#8217; (data encoded as quoted printable lines of at most
+76 characters. The final size is not determinable before reading all the
+data and this triggers chunked transfers).</p>
 <p>To specify additional headers for a form section, use <strong>&#8216;contentheader&#8217;</strong>
 followed by a list of headers.</p>
-<p>See <code>httpPost.tcl</code> and <code>httpBufferPost.tcl</code> for examples.</p>
+<p><strong>Nested parts</strong></p>
+<p><strong>&#8216;subparts&#8217;</strong> supplies a list of child part descriptions. Each child is
+itself a list of attribute&#47;value pairs using the same syntax, and can
+contain another <strong>&#8216;subparts&#8217;</strong> attribute. The child list may have any
+number of elements; each individual description must have an even number
+of elements. Nesting is limited to 64 child levels below the root parts.</p>
+<p>Set <strong>&#8216;contenttype&#8217;</strong> on the containing part to describe the relationship
+between its children, for example <code>multipart&#47;mixed</code>. Libcurl generates
+the boundaries. Setting a multipart content type alone does not create
+children: <strong>&#8216;subparts&#8217;</strong> supplies their structure and contents.</p>
+<p>Attributes are processed in order. <strong>&#8216;contents&#8217;</strong>, <strong>&#8216;buffer&#8217;</strong>, <strong>&#8216;file&#8217;</strong>,
+<strong>&#8216;filecontent&#8217;</strong>, and <strong>&#8216;subparts&#8217;</strong> replace the part&#8217;s body source; the
+last one supplied wins. Put transfer encoders on leaf parts rather than
+on a multipart container.</p>
+<p><strong>One-level multipart message</strong></p>
+<p>The following example sends two sibling parts: plain text and a PNG
+file. Run it from the project root and replace the URL with your endpoint.
+<strong>-httpheader</strong> selects the whole message&#8217;s type; <strong>&#8216;contenttype&#8217;</strong> selects
+each part&#8217;s type. Without the custom header, HTTP uses
+<code>multipart&#47;form-data</code>.</p>
+<pre><code class="language-tcl">package require TclCurl
+
+set textPart [list contents "The Tcl logo." contenttype text&#47;plain]
+set imagePart [list file tests&#47;tcl9.png contenttype image&#47;png]
+
+set handle [curl::init]
+try {
+    $handle configure \
+        -url http:&#47;&#47;localhost:8990&#47;upload \
+        -httpheader [list "Content-Type: multipart&#47;mixed"] \
+        -httppost $textPart \
+        -httppost $imagePart
+    $handle perform
+} finally {
+    $handle cleanup
+}
+</code></pre>
+<p><strong>Nested multipart message</strong></p>
+<p>Using the same <code>textPart</code> and <code>imagePart</code> descriptions, group them inside
+a multipart part and add a separate introductory part at the root:</p>
+<pre><code class="language-tcl">set groupPart [list \
+    contenttype multipart&#47;mixed \
+    subparts [list $textPart $imagePart]]
+
+set handle [curl::init]
+try {
+    $handle configure \
+        -url http:&#47;&#47;localhost:8990&#47;upload \
+        -httpheader [list "Content-Type: multipart&#47;mixed"] \
+        -httppost [list contents "Two enclosed documents." \
+                        contenttype text&#47;plain] \
+        -httppost $groupPart
+    $handle perform
+} finally {
+    $handle cleanup
+}
+</code></pre>
+<p>The root contains the introduction and a <code>multipart&#47;mixed</code> part; that
+part contains the text and PNG children. To add another level, include
+<code>groupPart</code> in another part&#8217;s <strong>&#8216;subparts&#8217;</strong> list. No separate MIME handles
+or cleanup commands are needed in Tcl.</p>
+<p>See <code>examples&#47;legacy&#47;httpPost.tcl</code> and
+<code>examples&#47;legacy&#47;httpBufferPost.tcl</code> for additional examples.</p>
 <p><strong>Errors</strong></p>
 <p>Configuration raises a Tcl error if the argument is not a valid list of
 option&#47;value pairs, a part option is unknown, a header list is invalid,
 MIME resources cannot be allocated, a content length cannot be converted,
-or libcurl rejects a part setting.</p>
+a child description is invalid, the nesting limit is exceeded, or libcurl
+rejects a part setting.</p>
 <p>The interpreter result describes the failure. Errors returned by libcurl&#8217;s
 MIME setters include the description supplied by <code>curl_easy_strerror()</code>.</p>
 <p>On failure, all pending POST data is cleared, including previously
@@ -2551,6 +2618,16 @@ didn&#8217;t match (see <em>timecondition</em>), you will get a zero if the cond
 instead was met.</p>
 </dd>
 </dl>
+<h1 id="handle-lifecycle">HANDLE LIFECYCLE</h1>
+<p>While a synchronous transfer is executing, <strong>configure</strong>, <strong>setopt</strong>,
+<strong>perform</strong>, <strong>reset</strong>, <strong>duphandle</strong>, and <strong>cleanup</strong> on that handle return
+an error. The same restriction applies while the handle belongs to a multi
+handle, even after its transfer completes. Remove it from the multi handle
+before invoking these operations. <strong>getinfo</strong>, <strong>pause</strong>, and <strong>resume</strong>
+remain available.</p>
+<p>Deleting the Tcl command directly during a callback defers resource
+release until libcurl is no longer using the handle. Deleting an attached
+easy command also removes its multi membership at a safe point.</p>
 <h1 id="curlhandle-cleanup">curlHandle cleanup</h1>
 <p>This procedure must be the last one to call for a curl session. It is the
 opposite of the curl::init procedure and must be called with the same
@@ -2568,6 +2645,14 @@ connections, the Session ID cache, the DNS cache, the cookies and shares.</p>
 <p>This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with <strong>cleanup</strong>.</p>
+<p>Pending MIME data configured with <strong>-httppost</strong> is copied into an independent
+MIME tree, including nested parts, in-memory body bytes, headers, filenames,
+and encoders. Either handle may be changed, reset, performed, or cleaned up
+without changing the other&#8217;s pending MIME data. Data already cleared by a
+completed <strong>perform</strong> is not restored by duplication.</p>
+<p>File-backed parts retain their configured paths; the files themselves are not
+copied. Rebuilding the duplicate checks those paths again and can fail if a
+file is no longer available. A failed MIME copy leaves the original intact.</p>
 <p>The new handle will not inherit any state information, connections, SSL
 sessions or cookies.</p>
 <dl>

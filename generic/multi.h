@@ -21,28 +21,31 @@ extern "C" {
 #endif 
 
 struct easyHandleList {
-    CURL                    *curl;
-    char                    *name;
-    struct easyHandleList   *next;
+    struct curlObjData*     data;
+    CURL*                   curl;
+    char*                   name;
+    struct easyHandleList*  next;
 };
 
 struct curlMultiObjData {
-    CURLM                 *mcurl;
-    Tcl_Command            token;
-    Tcl_Interp            *interp;
-    struct easyHandleList *handleListFirst;
-    struct easyHandleList *handleListLast;
-    fd_set                 fdread;
-    fd_set                 fdwrite;
-    fd_set                 fdexcep;
-    int                    runningTransfers;
-    char                  *postCommand;    
+    CURLM*                  mcurl;
+    int                     busy;
+    int                     deletePending;
+    Tcl_Command             tcl_cmd_token;
+    Tcl_Interp*             interp;
+    struct easyHandleList*  handleListFirst;
+    struct easyHandleList*  handleListLast;
+    fd_set                  fdread;
+    fd_set                  fdwrite;
+    fd_set                  fdexcep;
+    int                     runningTransfers;
+    char*                   postCommand;
 };
 
 struct curlEvent {
-    Tcl_EventProc           *proc;
-    struct Tcl_Event        *nextPtr;
-    struct curlMultiObjData *curlMultiData;
+    Tcl_EventProc*              proc;
+    struct Tcl_Event*           nextPtr;
+    struct curlMultiObjData*    curlMultiData;
 };
 
 #define TCLCURL_MULTI_COMMAND_LIST(X) \
@@ -62,13 +65,6 @@ typedef enum {
     TCLCURL_MULTI_CMD_COUNT
 } TclCurlMultiCommandId;
 
-const static char *multiCommandTable[TCLCURL_MULTI_CMD_COUNT + 1] = {
-#define TCLCURL_MULTI_COMMAND_TABLE_ENTRY(name, label, proc) [name] = label,
-    TCLCURL_MULTI_COMMAND_LIST(TCLCURL_MULTI_COMMAND_TABLE_ENTRY)
-#undef TCLCURL_MULTI_COMMAND_TABLE_ENTRY
-    NULL
-};
-
 #define TCLCURL_MULTI_CONFIG_LIST(X) \
     X(TCLCURL_MULTI_CONFIG_PIPELINING, "-pipelining", CURLMOPT_PIPELINING, SetMultiOptLong) \
     X(TCLCURL_MULTI_CONFIG_MAXCONNECTS, "-maxconnects", CURLMOPT_MAXCONNECTS, SetMultiOptLong)
@@ -80,58 +76,53 @@ typedef enum {
     TCLCURL_MULTI_CONFIG_COUNT
 } TclCurlMultiConfigId;
 
-const static char *multiConfigTable[TCLCURL_MULTI_CONFIG_COUNT + 1] = {
-#define TCLCURL_MULTI_CONFIG_TABLE_ENTRY(name, label, opt, proc) [name] = label,
-    TCLCURL_MULTI_CONFIG_LIST(TCLCURL_MULTI_CONFIG_TABLE_ENTRY)
-#undef TCLCURL_MULTI_CONFIG_TABLE_ENTRY
-    NULL
-};
-
-char *curlCreateMultiObjCmd (Tcl_Interp *interp,struct curlMultiObjData *curlMultiData);
-int Tclcurl_MultiInit (Tcl_Interp *interp);
+char* curlCreateMultiObjCmd (Tcl_Interp* interp,struct curlMultiObjData* curlMultiData);
+int Tclcurl_MultiInit (Tcl_Interp* interp);
 int curlMultiDeleteCmd(ClientData clientData);
 
-int curlInitMultiObjCmd (ClientData clientData, Tcl_Interp *interp,
-        int objc,Tcl_Obj *const objv[]);
+int curlInitMultiObjCmd (ClientData clientData, Tcl_Interp* interp,
+        int objc,Tcl_Obj* const objv[]);
 
-int curlMultiObjCmd (ClientData clientData, Tcl_Interp *interp,
-    int objc,Tcl_Obj *const objv[]);
+int curlMultiObjCmd (ClientData clientData, Tcl_Interp* interp,
+    int objc,Tcl_Obj* const objv[]);
 
-CURLMcode curlAddMultiHandle(Tcl_Interp *interp,CURLM *curlMultiHandle
-        ,Tcl_Obj *objvPtr);
+CURLMcode curlAddMultiHandle(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData
+        ,Tcl_Obj* objvPtr);
 
-CURLMcode curlRemoveMultiHandle(Tcl_Interp *interp,CURLM *curlMultiHandle
-        ,Tcl_Obj *objvPtr);
+CURLMcode curlRemoveMultiHandle(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData
+        ,Tcl_Obj* objvPtr);
 
-int curlMultiPerform(Tcl_Interp *interp,CURLM *curlMultiHandle);
+int curlMultiPerform(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData);
 
-int curlMultiGetInfo(Tcl_Interp *interp,CURLM *curlMultiHandlePtr);
+int curlMultiGetInfo(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData);
 
-int curlMultiGetActiveTransfers( struct curlMultiObjData *curlMultiData);
-int curlMultiActiveTransfers(Tcl_Interp *interp, struct curlMultiObjData *curlMultiData);
+int curlMultiGetActiveTransfers( struct curlMultiObjData* curlMultiData);
+int curlMultiActiveTransfers(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData);
 
-struct curlObjData *curlGetEasyHandle(Tcl_Interp *interp,Tcl_Obj *nameObjPtr);
+struct curlObjData* curlGetEasyHandle(Tcl_Interp* interp,Tcl_Obj* nameObjPtr);
 
-void curlMultiFreeSpace(struct curlMultiObjData *curlMultiData);
+void curlMultiFreeSpace(struct curlMultiObjData* curlMultiData);
 
-int curlReturnCURLMcode(Tcl_Interp *interp,CURLMcode errorCode);
+int curlReturnCURLMcode(Tcl_Interp* interp,CURLMcode errorCode);
 
-void curlEasyHandleListAdd(struct curlMultiObjData *multiDataPtr,CURL *easyHandle,char *name);
-void curlEasyHandleListRemove(struct curlMultiObjData *multiDataPtr,CURL *easyHandle);
-char *curlGetEasyName(struct curlMultiObjData *multiDataPtr,CURL *easyHandle);
+void curlEasyHandleListAdd(struct curlMultiObjData* multiDataPtr,struct curlObjData* data,char* name);
+CURLMcode TclCurl_MultiDetach(struct curlObjData* data);
+void TclCurl_MultiReap(struct curlMultiObjData* multi);
+void curlEasyHandleListRemove(struct curlMultiObjData* multiDataPtr,CURL* easyHandle);
+char* curlGetEasyName(struct curlMultiObjData* multiDataPtr,CURL* easyHandle);
 
-int curlMultiAutoTransfer(Tcl_Interp *interp, struct curlMultiObjData *curlMultiData, int objc,Tcl_Obj *const objv[]);
-int curlMultiSetOpts(Tcl_Interp *interp, struct curlMultiObjData *curlMultiData,Tcl_Obj *const objv,int tableIndex);
-int SetMultiOptLong(Tcl_Interp *interp,CURLM *curlMultiHandle,CURLMoption opt,
-        int tableIndex,Tcl_Obj *tclObj);
+int curlMultiAutoTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData, int objc,Tcl_Obj* const objv[]);
+int curlMultiSetOpts(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData,Tcl_Obj* const objv,int tableIndex);
+int SetMultiOptLong(Tcl_Interp* interp,CURLM* curlMultiHandle,CURLMoption opt,
+        int tableIndex,Tcl_Obj* tclObj);
 
-int curlMultiConfigTransfer(Tcl_Interp *interp, struct curlMultiObjData *curlMultiData, int objc,Tcl_Obj *const objv[]);
+int curlMultiConfigTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData, int objc,Tcl_Obj* const objv[]);
 
 void curlEventSetup(ClientData clientData, int flags);
 
 void curlEventCheck(ClientData clientData, int flags);
 
-int curlEventProc(Tcl_Event *evPtr,int flags);
+int curlEventProc(Tcl_Event* evPtr,int flags);
 
 #ifdef  __cplusplus
 }

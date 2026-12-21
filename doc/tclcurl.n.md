@@ -816,40 +816,113 @@ default with **curlHandle reset**.
 
     **This is the only case where the data is reset after a transfer.**
 
-    Each part consists of at least a **NAME** and a **CONTENTS** part. If the
-    part is used for file upload, it may also contain **CONTENT-TYPE** and
-    **FILENAME** information.
+    Each occurrence appends one part to the root MIME container. Its argument
+    is a Tcl list of attribute/value pairs. Use **'name'** for a form field's
+    name and **'contents'** for text, **'buffer'** for binary data, or **'file'**
+    for the path of a file to upload. Names are normally needed for HTTP form
+    fields; parts inside a general MIME message need not have names.
 
-    The list must contain a **'name'** tag followed by the section name. The
-    section value can then be described with **'value'**, followed by a string
-    containing the data to post, **'file'**, followed by the name of the file
-    to post, or **'contenttype'**, followed by the content type
-    (`text/plain`, `image/jpg`, and so on). You can also supply an alternate
-    file name with **'filename'**. This is useful if the server checks whether
-    the provided file name is valid, or if you want to include the full path
-    of the file being posted. You can also post the contents of a variable as
-    if it were a file by using **'bufferName'** and **'buffer'**, or use
+    **'contenttype'** sets the individual part's media type, such as
+    `text/plain` or `image/png`. **'filename'** overrides the advertised
+    filename without changing the local path. **'bufferName'** also sets the
+    advertised filename, and can be combined with **'buffer'**. Use
     **'filecontent'** followed by a file name to read that file and use its
-    contents as data. An **'encoder'** tag instruct libcurl to encode the data
-    using one of these encodings: 'binary' (data unchanged, header added), 
+    contents as data. An **'encoder'** tag instructs libcurl to encode the data
+    using one of these encodings: 'binary' (data unchanged, header added),
     '8bit' (data unchanged, header added), '7bit' (data unchanged but checked
     to be 7bit representable, header added), 'base64' (data converted to base64
-    encoding then split in CRLF terminated lines of at most 76 characters), 
+    encoding then split in CRLF terminated lines of at most 76 characters),
     'quoted-printable' (data encoded as quoted printable lines of at most
     76 characters. The final size is not determinable before reading all the
-    data and this triggers chunked transfers). 
+    data and this triggers chunked transfers).
 
     To specify additional headers for a form section, use **'contentheader'**
     followed by a list of headers.
 
-    See `httpPost.tcl` and `httpBufferPost.tcl` for examples.
+    **Nested parts**
+
+    **'subparts'** supplies a list of child part descriptions. Each child is
+    itself a list of attribute/value pairs using the same syntax, and can
+    contain another **'subparts'** attribute. The child list may have any
+    number of elements; each individual description must have an even number
+    of elements. Nesting is limited to 64 child levels below the root parts.
+
+    Set **'contenttype'** on the containing part to describe the relationship
+    between its children, for example `multipart/mixed`. Libcurl generates
+    the boundaries. Setting a multipart content type alone does not create
+    children: **'subparts'** supplies their structure and contents.
+
+    Attributes are processed in order. **'contents'**, **'buffer'**, **'file'**,
+    **'filecontent'**, and **'subparts'** replace the part's body source; the
+    last one supplied wins. Put transfer encoders on leaf parts rather than
+    on a multipart container.
+
+    **One-level multipart message**
+
+    The following example sends two sibling parts: plain text and a PNG
+    file. Run it from the project root and replace the URL with your endpoint.
+    **-httpheader** selects the whole message's type; **'contenttype'** selects
+    each part's type. Without the custom header, HTTP uses
+    `multipart/form-data`.
+
+    ```tcl
+    package require TclCurl
+
+    set textPart [list contents "The Tcl logo." contenttype text/plain]
+    set imagePart [list file tests/tcl9.png contenttype image/png]
+
+    set handle [curl::init]
+    try {
+        $handle configure \
+            -url http://localhost:8990/upload \
+            -httpheader [list "Content-Type: multipart/mixed"] \
+            -httppost $textPart \
+            -httppost $imagePart
+        $handle perform
+    } finally {
+        $handle cleanup
+    }
+    ```
+
+    **Nested multipart message**
+
+    Using the same `textPart` and `imagePart` descriptions, group them inside
+    a multipart part and add a separate introductory part at the root:
+
+    ```tcl
+    set groupPart [list \
+        contenttype multipart/mixed \
+        subparts [list $textPart $imagePart]]
+
+    set handle [curl::init]
+    try {
+        $handle configure \
+            -url http://localhost:8990/upload \
+            -httpheader [list "Content-Type: multipart/mixed"] \
+            -httppost [list contents "Two enclosed documents." \
+                            contenttype text/plain] \
+            -httppost $groupPart
+        $handle perform
+    } finally {
+        $handle cleanup
+    }
+    ```
+
+    The root contains the introduction and a `multipart/mixed` part; that
+    part contains the text and PNG children. To add another level, include
+    `groupPart` in another part's **'subparts'** list. No separate MIME handles
+    or cleanup commands are needed in Tcl.
+
+    See `examples/legacy/httpPost.tcl` and
+    `examples/legacy/httpBufferPost.tcl` for additional examples.
 
     **Errors**
 
     Configuration raises a Tcl error if the argument is not a valid list of
     option/value pairs, a part option is unknown, a header list is invalid,
     MIME resources cannot be allocated, a content length cannot be converted,
-    or libcurl rejects a part setting.
+    a child description is invalid, the nesting limit is exceeded, or libcurl
+    rejects a part setting.
 
     The interpreter result describes the failure. Errors returned by libcurl's
     MIME setters include the description supplied by `curl_easy_strerror()`.
@@ -2416,6 +2489,19 @@ conditionunmet
     didn't match (see *timecondition*), you will get a zero if the condition
     instead was met.
 
+# HANDLE LIFECYCLE
+
+While a synchronous transfer is executing, **configure**, **setopt**,
+**perform**, **reset**, **duphandle**, and **cleanup** on that handle return
+an error. The same restriction applies while the handle belongs to a multi
+handle, even after its transfer completes. Remove it from the multi handle
+before invoking these operations. **getinfo**, **pause**, and **resume**
+remain available.
+
+Deleting the Tcl command directly during a callback defers resource
+release until libcurl is no longer using the handle. Deleting an attached
+easy command also removes its multi membership at a safe point.
+
 # curlHandle cleanup
 
 This procedure must be the last one to call for a curl session. It is the
@@ -2440,6 +2526,16 @@ connections, the Session ID cache, the DNS cache, the cookies and shares.
 This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with **cleanup**.
+
+Pending MIME data configured with **-httppost** is copied into an independent
+MIME tree, including nested parts, in-memory body bytes, headers, filenames,
+and encoders. Either handle may be changed, reset, performed, or cleaned up
+without changing the other's pending MIME data. Data already cleared by a
+completed **perform** is not restored by duplication.
+
+File-backed parts retain their configured paths; the files themselves are not
+copied. Rebuilding the duplicate checks those paths again and can fail if a
+file is no longer available. A failed MIME copy leaves the original intact.
 
 The new handle will not inherit any state information, connections, SSL
 sessions or cookies.

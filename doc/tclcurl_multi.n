@@ -1,5 +1,5 @@
 .\" -*- mode: troff; coding: utf-8 -*-
-.TH "TclCurl Multi Interface" "n" "19-05-2026" "TclCurl 8.0.4" "TclCurl Easy Interface"
+.TH "TclCurl Multi Interface" "n" "19-05-2026" "TclCurl 8.1.0" "TclCurl Easy Interface"
 .SH NAME
 .LP
 TclCurl - Perform multiple simultaneous URL transfers with the TclCurl multi interface.
@@ -90,7 +90,7 @@ MUST have a corresponding call to \f(CRcleanup\fR when the operation is complete
 \fBRETURN VALUE\fR
 .PP
 The \f(CRmultiHandle\fR to use.
-.SH multiHandle addhandle ?easyHandle?
+.SH multiHandle addhandle easyHandle
 .LP
 Each individual transfer is represented by an easy handle. You must create the
 easy handle, configure it with the appropriate options, and then add it to the
@@ -100,8 +100,13 @@ If the easy handle is not configured to use a shared or global DNS cache, it
 will use the DNS cache shared by all easy handles associated with the same
 multi handle.
 .PP
-After an easy handle has been added to a multi stack, you must not call
-\f(CRperform\fR on that easy handle directly.
+An easy handle can belong to only one multi handle. While attached, its
+\f(CRconfigure\fR, \f(CRsetopt\fR, \f(CRperform\fR, \f(CRreset\fR, \f(CRduphandle\fR, and \f(CRcleanup\fR
+commands return an error. Completion alone does not release membership;
+use \f(CRremovehandle\fR first.
+.PP
+Multi commands invoked recursively from a libcurl transfer callback return
+an error. Schedule membership changes after the callback returns.
 .PP
 \f(CRmultiHandle\fR is the value returned by the \f(CRcurl::multiinit\fR call.
 .PP
@@ -119,15 +124,17 @@ The handle was added successfully.
 Invalid multi handle.
 .TP 3
 \f(CR2\fR
-Invalid easy handle. This may mean that it is not an easy handle, or that
-it is already in use by this or by another multi handle.
+Invalid easy handle.
 .TP 3
 \f(CR3\fR
 Out of memory.
 .TP 3
 \f(CR4\fR
-You found a bug in TclCurl.
-.SH multiHandle removehandle ?easyHandle?
+Transfer preparation or an internal operation failed.
+.TP 3
+\f(CR7\fR
+The easy handle is already attached or otherwise busy.
+.SH multiHandle removehandle easyHandle
 .LP
 When a transfer is complete, or when you want to stop a transfer before it is
 complete, you can use the \f(CRremovehandle\fR command. Once removed from the multi
@@ -252,6 +259,11 @@ the number of messages still in the info queue
 If there are no messages in the queue, this command returns \f(CR{\(dq\(dq 0 0 0}\fR.
 .SH multiHandle cleanup
 .LP
+Cleanup detaches the remaining easy handles and releases their transfer
+resources. Their Tcl commands remain available for reset or reuse. Deleting
+the multi command from a transfer callback defers destruction until libcurl
+returns and removes its automatic-transfer event source and queued events.
+.PP
 This procedure must be the last one called for a multi stack. It is the
 counterpart of \f(CRcurl::multiinit\fR and must be called with the same
 \f(CRmultiHandle\fR that \f(CRcurl::multiinit\fR returned.

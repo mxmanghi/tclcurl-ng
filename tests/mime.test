@@ -282,4 +282,458 @@ test mime-3.5 {-httppost 7bit rejects non-ASCII bytes during perform, not config
     }
 } -result {0 1 26}
 
+# Tcllib's MIME parser verifies nested wire structure independently of libcurl.
+test mime-4.1 {multipart/mixed has two ordered root parts} -constraints http_server -body {
+    set body {}
+    set fixture [file join [file dirname [file normalize [info script]]] tcl9.png]
+    set fh [open $fixture rb]
+    try { set image [read $fh] } finally { close $fh }
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+            -httpheader [list "Content-Type: multipart/mixed" "Expect:"] \
+            -httppost {contents hello contenttype text/plain} \
+            -httppost [list file $fixture contenttype image/png] \
+            -bodyvar body -timeout 5 -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rc [string match {multipart/mixed;*} [dict get $response content-type]] \
+            [dict get $response part.1.content-type] \
+            [binary decode hex [dict get $response part.1.body-hex]] \
+            [dict get $response part.2.content-type] \
+            [expr {[binary decode hex [dict get $response part.2.body-hex]] eq $image}]
+    }
+} -result {0 1 text/plain hello image/png 1}
+
+test mime-4.2 {subparts preserves siblings, binary contents, and multiple nesting levels} -constraints http_server -body {
+    package require mime
+    set body {}
+    set fixture [file join [file dirname [file normalize [info script]]] tcl9.png]
+    set fh [open $fixture rb]
+    try { set image [read $fh] } finally { close $fh }
+    set children [list {contents hello contenttype text/plain} \
+        [list file $fixture contenttype image/png]]
+    set inner [list contenttype multipart/mixed subparts $children]
+    set outer [list contenttype multipart/mixed subparts [list $inner {contents after contenttype text/plain}]]
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+            -httpheader [list "Content-Type: multipart/mixed" "Expect:"] \
+            -httppost {contents intro contenttype text/plain} -httppost $outer \
+            -bodyvar body -timeout 5 -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        set wire "Content-Type: [dict get $response part.2.content-type]\r\n\r\n"
+        append wire [binary decode hex [dict get $response part.2.body-hex]]
+        # File parsing preserves binary bytes; string parsing normalizes CRLF.
+        set wirePath [makeFile {} nested-mime.eml]
+        set fh [open $wirePath wb]
+        try { puts -nonewline $fh $wire } finally { close $fh }
+        set token [mime::initialize -file $wirePath]
+        try {
+            set outerParts [mime::getproperty $token parts]
+            set innerToken [lindex $outerParts 0]
+            set innerParts [mime::getproperty $innerToken parts]
+            list $rc [binary decode hex [dict get $response part.1.body-hex]] \
+                [llength $outerParts] [mime::getproperty $innerToken content] \
+                [llength $innerParts] \
+                [mime::getproperty [lindex $innerParts 0] content] \
+                [mime::getbody [lindex $innerParts 0]] \
+                [mime::getproperty [lindex $innerParts 1] content] \
+                [expr {[mime::getbody [lindex $innerParts 1]] eq $image}] \
+                [mime::getbody [lindex $outerParts 1]]
+        } finally {
+            mime::finalize $token
+        }
+    }
+} -cleanup {
+    removeFile nested-mime.eml
+} -result {0 intro 2 multipart/mixed 2 text/plain hello image/png 1 after}
+
+test mime-4.3 {malformed child lists and descriptions are rejected} -body {
+    set results {}
+    ::tclcurl::test::with_easy_handle handle {
+        foreach children [list "\{" [list "\{"] [list {name}] \
+                              [list {unknown value}] [list [list contentheader "\{"]]] {
+            lappend results [catch {$handle configure -httppost [list subparts $children]}]
+        }
+    }
+    set results
+} -result {1 1 1 1 1}
+
+test mime-4.4 {a failing child clears previously attached and partially built trees} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+            -httppost {name previous subparts {{contents old}}} \
+            -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        set rejected [catch {$handle configure -httppost {
+            subparts {{subparts {{contents valid}}} {contents invalid encoder unknown}}
+        }}]
+        $handle configure -httppost {name fresh contents recovered}
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rejected $rc [dict get $response part.1.name] \
+            [dict get $response form.fresh] [dict exists $response part.2.name]
+    }
+} -result {1 0 fresh recovered 0}
+
+test mime-4.5 {body sources replace subparts and subparts replace ordinary contents} -constraints http_server -body {
+    set body {}
+    ::tclcurl::test::with_easy_handle handle {
+        $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+            -httppost {name flat subparts {{contents discarded}} contents final} \
+            -httppost {name nested contents discarded subparts {{contents child}}} \
+            -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+        set rc [$handle perform]
+        set response [::tclcurl::test::parse_server_response $body]
+        list $rc [dict get $response form.flat] \
+            [string match {multipart/mixed;*} [dict get $response part.2.content-type]] \
+            [expr {[string first "\r\n\r\nchild\r\n" \
+                [binary decode hex [dict get $response part.2.body-hex]]] >= 0}]
+    }
+} -result {0 final 1 1}
+
+test mime-4.6 {nesting limit accepts 64 child levels and rejects the next} -body {
+    set part {contents leaf}
+    for {set i 0} {$i < 64} {incr i} {
+        set part [list subparts [list $part]]
+    }
+    ::tclcurl::test::with_easy_handle handle {
+        set accepted [catch {$handle configure -httppost $part}]
+        set rejected [catch {$handle configure -httppost [list subparts [list $part]]} message]
+        list $accepted $rejected $message
+    }
+} -result {0 1 {setting option -httppost: MIME nesting exceeds 64 subparts levels}}
+
+# Configuration failures must discard both earlier parts and the current part.
+# Give setter failures a body and owned headers to clean up before they fail.
+set partialPart {name partial contents discard-me contentheader {X-Discard:yes}}
+set missingFile [file join [temporaryDirectory] mime-missing-file-[pid]]
+set errorCases [list \
+    malformed-list "\{" {unmatched open brace in list} \
+    odd-list {name partial contents} {setting option -httppost: -httppost argument must a be a list with even size} \
+    unknown-option [concat $partialPart {unknown value}] {bad MIME part option *} \
+    invalid-headers [concat $partialPart [list contentheader "\{"]] {setting option -httppost: Header list invalid} \
+    missing-file [concat $partialPart [list file $missingFile]] "setting option -httppost: [curl::easystrerror 26]" \
+    missing-filecontent [concat $partialPart [list filecontent $missingFile]] "setting option -httppost: [curl::easystrerror 26]"]
+
+foreach {label description expectedError} $errorCases {
+    test mime-5.1-$label "configuration rejects $label after an earlier valid part" -setup [list \
+        lassign [list $description $expectedError] description expectedError] -body {
+        ::tclcurl::test::with_easy_handle handle {
+            $handle configure -httppost {name previous contents discard-me}
+            set rejected [catch {$handle configure -httppost $description} message]
+            list $rejected [string match $expectedError $message]
+        }
+    } -result {1 1}
+
+    test mime-5.2-$label "$label clears pending MIME data and permits a fresh transfer" \
+        -constraints http_server -setup [list \
+            lassign [list $description $expectedError] description expectedError] -body {
+        set body {}
+        ::tclcurl::test::with_easy_handle handle {
+            $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -httppost {name previous contents discard-me} \
+                -httppost {name previous-tree subparts {{contents discarded-child}}} \
+                -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+            set rejected [catch {$handle configure -httppost $description} message]
+            $handle configure -httppost {name fresh contents recovered}
+            set rc [$handle perform]
+            set response [::tclcurl::test::parse_server_response $body]
+            list $rejected [string match $expectedError $message] \
+                $rc [$handle getinfo responsecode] \
+                [dict get $response part.1.name] \
+                [dict get $response form.fresh] \
+                [llength [dict keys $response part.*.body-hex]] \
+                [dict exists $response part.1.header.x-discard]
+        }
+    } -result {1 1 0 200 fresh recovered 1 0}
+}
+unset partialPart missingFile errorCases label description expectedError
+
+# Exercise every body-source transition, including repeated use of one setter.
+# Old and final payloads differ so a setter that silently retains the old body
+# cannot pass. Read part bytes directly, since file setters also set filenames.
+foreach firstSource {contents buffer file filecontent subparts} {
+    foreach lastSource {contents buffer file filecontent subparts} {
+        test mime-5.3-$firstSource-$lastSource \
+            "$lastSource replaces $firstSource without disturbing sibling parts" \
+            -constraints http_server \
+            -setup [list lassign [list $firstSource $lastSource] firstSource lastSource] -body {
+            set body {}
+            set oldBytes [binary format H* 006f6c64ff]
+            set finalBytes [binary format H* 006e657780ff0d0a]
+            set oldPath [makeFile {} mime-replacement-old.bin]
+            set finalPath [makeFile {} mime-replacement-final.bin]
+            foreach {path bytes} [list $oldPath $oldBytes $finalPath $finalBytes] {
+                set fh [open $path wb]
+                try { puts -nonewline $fh $bytes } finally { close $fh }
+            }
+            set oldSources [dict create \
+                contents {contents discarded-text} \
+                buffer [list buffer $oldBytes] \
+                file [list file $oldPath] \
+                filecontent [list filecontent $oldPath] \
+                subparts {subparts {{contents discarded-child} {contents another-old-child}}}]
+            set finalSources [dict create \
+                contents {contents final-text} \
+                buffer [list buffer $finalBytes] \
+                file [list file $finalPath] \
+                filecontent [list filecontent $finalPath] \
+                subparts [list subparts [list [list buffer $finalBytes]]]]
+            set description [concat {name replaced contentheader {X-Preserved:yes}} \
+                [dict get $oldSources $firstSource] [dict get $finalSources $lastSource]]
+            ::tclcurl::test::with_easy_handle handle {
+                $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                    -httppost {name before contents keep-before} \
+                    -httppost $description \
+                    -httppost {name after contents keep-after} \
+                    -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+                set rc [$handle perform]
+                set response [::tclcurl::test::parse_server_response $body]
+                set received [binary decode hex [dict get $response part.2.body-hex]]
+                set expected $finalBytes
+                if {$lastSource eq "contents"} {
+                    set expected final-text
+                }
+                set childCount 0
+                if {$lastSource eq "subparts"} {
+                    package require mime
+                    set wirePath [makeFile {} mime-replacement.eml]
+                    set fh [open $wirePath wb]
+                    try {
+                        puts -nonewline $fh "Content-Type: [dict get $response part.2.content-type]\r\n\r\n"
+                        puts -nonewline $fh $received
+                    } finally { close $fh }
+                    set token [mime::initialize -file $wirePath]
+                    try {
+                        set children [mime::getproperty $token parts]
+                        set childCount [llength $children]
+                        set received [mime::getbody [lindex $children 0]]
+                    } finally { mime::finalize $token }
+                }
+                list $rc [$handle getinfo responsecode] \
+                    [dict get $response part.1.name] [dict get $response form.before] \
+                    [dict get $response part.2.name] \
+                    [expr {$received eq $expected}] \
+                    [expr {$childCount == ($lastSource eq "subparts" ? 1 : 0)}] \
+                    [dict get $response part.2.header.x-preserved] \
+                    [dict get $response part.3.name] [dict get $response form.after] \
+                    [llength [dict keys $response part.*.body-hex]]
+            }
+        } -cleanup {
+            removeFile mime-replacement-old.bin
+            removeFile mime-replacement-final.bin
+            removeFile mime-replacement.eml
+        } -result {0 200 before keep-before replaced 1 1 yes after keep-after 3}
+    }
+}
+unset firstSource lastSource
+
+# No reset is allowed between these transfers: it would hide perform cleanup
+# defects. Check an empty GET first, then two fresh MIME uploads on the handle.
+
+foreach outcome {success read-error preparation-error} {
+    test mime-6.1-$outcome "easy MIME perform cleanup and reuse after $outcome" \
+						   -constraints http_server								\
+						   -setup [list set outcome $outcome] -body {
+        set body {}
+        ::tclcurl::test::with_easy_handle handle {
+            set child {contents original-child}
+            if {$outcome eq "read-error"} {
+                set child [list buffer [binary format H* 418042] encoder 7bit]
+            }
+
+            $handle configure	-url		[::tclcurl::test::server::base_url request-inspect] \
+								-httppost	{name previous contents original-root}				\
+								-httppost	[list name previous-tree subparts [list $child]]	\
+								-bodyvar	body \
+								-httpheader {Expect:} -timeout 5 -noprogress 1
+
+            if {$outcome eq "preparation-error"} {
+                # Opening a directory as the response output file must fail.
+                set outputDirectory [makeDirectory mime-perform-output]
+                $handle configure -file $outputDirectory
+            }
+            set status [catch {$handle perform} message]
+            switch -- $outcome {
+                success {
+                    set initial [::tclcurl::test::parse_server_response $body]
+                    set firstOK [expr {$status == 0 && $message eq "0" &&		\
+                        [$handle getinfo responsecode] == 200 &&				\
+                        [dict get $initial form.previous] eq "original-root" && \
+                        [dict get $initial part.2.name] eq "previous-tree"}]
+                }
+                read-error {
+                    # CURLE_READ_ERROR, not an unrelated timeout/connect error.
+                    set firstOK [expr {$status == 1 && $message eq "26"}]
+                }
+                preparation-error {
+                    set firstOK [expr {$status == 1 && ($message eq "Couldn't open file $outputDirectory")}]
+                }
+            }
+
+            # Restore response capture after the deliberately bad -file option.
+            set body {}
+            $handle configure -bodyvar body -httpget 1
+            set rc [$handle perform]
+            set response [::tclcurl::test::parse_server_response $body]
+            set emptyOK  [expr {$rc == 0 && [$handle getinfo responsecode] == 200 && \
+							    [dict get $response method] eq "GET"  && \
+							    [dict get $response body-length] == 0 && \
+							   ![dict exists $response part.1.body-hex]}]
+
+            set uploads {}
+            foreach hex {006672657368ff 807365636f6e6400} {
+                set body {}
+                $handle configure -post 1 \
+                    -httppost [list name fresh buffer [binary format H* $hex]]
+                set rc [$handle perform]
+                set response [::tclcurl::test::parse_server_response $body]
+                lappend uploads [expr {$rc == 0 && [$handle getinfo responsecode] == 200 &&
+                    [dict get $response method] eq "POST" &&
+                    [dict get $response part.1.name] eq "fresh" &&
+                    [dict get $response part.1.body-hex] eq $hex &&
+                    [llength [dict keys $response part.*.body-hex]] == 1}]
+            }
+            list $firstOK $emptyOK $uploads
+        }
+    } -cleanup {
+        removeDirectory mime-perform-output
+    } -result {1 1 {1 1}}
+}
+unset outcome
+
+# Configure response capture on each handle separately: these tests exercise
+# ownership of MIME data rather than duplication of callback userdata.
+proc ::tclcurl::test::perform_mime_copy {handle} {
+    set body {}
+    $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+        -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+    if {[$handle perform] != 0 || [$handle getinfo responsecode] != 200} {
+        error "MIME copy transfer failed"
+    }
+    return [::tclcurl::test::parse_server_response $body]
+}
+
+test mime-7.1 {duplicate preserves bytes and metadata independently of Tcl values and later parts} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle original {
+        set bytes [binary format H* 0001ff80]
+        set text "caf\u00e9\u0000end"
+        set headers {X-Copy:yes}
+        $original configure \
+            -httppost [list name blob buffer $bytes filename blob.bin contenttype application/octet-stream \
+                encoder base64 contentheader $headers] \
+            -httppost [list name text contents $text]
+        set duplicate [$original duphandle]
+        try {
+            set bytes changed
+            set text changed
+            lappend headers X-Later:no
+            $duplicate configure -httppost {name extra contents duplicate-only}
+            set copy [::tclcurl::test::perform_mime_copy $duplicate]
+            set source [::tclcurl::test::perform_mime_copy $original]
+            list \
+                [expr {[dict get $copy part.1.body-hex] eq [dict get $source part.1.body-hex]}] \
+                [binary decode hex [dict get $copy part.1.body-hex]] \
+                [dict get $copy part.1.filename] \
+                [dict get $copy part.1.content-type] \
+                [dict get $copy part.1.header.content-transfer-encoding] \
+                [dict get $copy part.1.header.x-copy] \
+                [expr {[dict get $copy part.2.body-hex] eq [dict get $source part.2.body-hex]}] \
+                [dict get $copy form.extra] [dict exists $source part.3.name]
+        } finally {$duplicate cleanup}
+    }
+} -result {1 AAH/gA== blob.bin application/octet-stream base64 yes 1 duplicate-only 0}
+
+test mime-7.2 {nested file-backed copies survive destruction of original and intermediate duplicate} -constraints http_server -body {
+    package require mime
+    ::tclcurl::test::with_easy_handle original {
+        set fixture [file join [file dirname [file normalize [info script]]] tcl9.png]
+        set children [list \
+            [list file $fixture filename picture.bin contenttype image/png contentheader {X-Child:yes}] \
+            {contents hello encoder base64}]
+        $original configure -httppost [list name group contenttype multipart/mixed subparts \
+            [list [list contenttype multipart/mixed subparts $children]]]
+        set duplicate [$original duphandle]
+        try {set last [$duplicate duphandle]} finally {$duplicate cleanup}
+        try {
+            $original cleanup
+            set response [::tclcurl::test::perform_mime_copy $last]
+            set wire "Content-Type: [dict get $response part.1.content-type]\r\n\r\n"
+            append wire [binary decode hex [dict get $response part.1.body-hex]]
+            set wirePath [makeFile {} duplicate-mime.eml]
+            set fh [open $wirePath wb]
+            try {puts -nonewline $fh $wire} finally {close $fh}
+            set token [mime::initialize -file $wirePath]
+            try {
+                set inner [lindex [mime::getproperty $token parts] 0]
+                lassign [mime::getproperty $inner parts] image text
+                set fh [open $fixture rb]
+                try {set expected [read $fh]} finally {close $fh}
+                list [mime::getproperty $inner content] \
+                    [mime::getproperty $image content] \
+                    [expr {[mime::getbody $image] eq $expected}] \
+                    [mime::getbody $text] \
+                    [expr {[string first {filename="picture.bin"} $wire] >= 0}] \
+                    [expr {[string first {X-Child:yes} $wire] >= 0}]
+            } finally {mime::finalize $token}
+        } finally {$last cleanup}
+    }
+} -cleanup {removeFile duplicate-mime.eml} -result {multipart/mixed image/png 1 hello 1 1}
+
+foreach resetTarget {original duplicate} {
+    test mime-7.3-$resetTarget "resetting $resetTarget preserves the other MIME tree" -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle original {
+            $original configure -httppost {name pending contents retained}
+            set duplicate [$original duphandle]
+            try {
+                set resetHandle [set $resetTarget]
+                set other [expr {$resetTarget eq "original" ? $duplicate : $original}]
+                $resetHandle reset
+                $resetHandle configure -httppost {name fresh contents new}
+                set pending [::tclcurl::test::perform_mime_copy $other]
+                set fresh [::tclcurl::test::perform_mime_copy $resetHandle]
+                list [dict get $pending form.pending] [dict exists $pending form.fresh] \
+                    [dict get $fresh form.fresh] [dict exists $fresh form.pending]
+            } finally {$duplicate cleanup}
+        }
+    } -result {retained 0 new 0}
+}
+unset resetTarget
+
+test mime-7.4 {failed MIME duplication leaves the original tree intact} -constraints http_server -body {
+    set fixture [makeFile original duplicate-source.txt]
+    ::tclcurl::test::with_easy_handle original {
+        $original configure -httppost {name first contents preserved} \
+            -httppost [list name disk file $fixture]
+        removeFile duplicate-source.txt
+        set failed [catch {$original duphandle} message]
+        # Restore the external file so the original can still be transferred.
+        makeFile original duplicate-source.txt
+        set response [::tclcurl::test::perform_mime_copy $original]
+        list $failed \
+            [expr {$message eq "setting option -httppost: [curl::easystrerror 26]"}] \
+            [dict get $response form.first] \
+            [string trim [binary decode hex [dict get $response part.2.body-hex]]]
+    }
+} -cleanup {removeFile duplicate-source.txt} -result {1 1 preserved original}
+
+test mime-7.5 {duplicate retains final body settings without reopening a superseded file} -constraints http_server -body {
+    set fixture [makeFile discarded duplicate-discarded.txt]
+    ::tclcurl::test::with_easy_handle original {
+        $original configure -httppost [list name final file $fixture contents retained]
+        removeFile duplicate-discarded.txt
+        set duplicate [$original duphandle]
+        try {
+            set copy [::tclcurl::test::perform_mime_copy $duplicate]
+            set source [::tclcurl::test::perform_mime_copy $original]
+            list [binary decode hex [dict get $copy part.1.body-hex]] \
+                [dict get $copy part.1.filename] \
+                [expr {[dict get $copy part.1.filename] eq [dict get $source part.1.filename]}]
+        } finally {$duplicate cleanup}
+    }
+} -cleanup {removeFile duplicate-discarded.txt} -result {retained duplicate-discarded.txt 1}
+
+rename ::tclcurl::test::perform_mime_copy {}
+
 cleanupTests

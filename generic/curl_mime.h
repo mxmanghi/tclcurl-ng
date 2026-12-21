@@ -22,9 +22,20 @@
 typedef struct TclCurlOptionDef TclCurlOptionDef;
 typedef struct TclCurlOptsArgs TclCurlOptsArgs;
 
-int     TclCurl_SetPostData(Tcl_Interp *interp,struct curlObjData *curlDataPtr);
-void    TclCurl_ResetPostData(struct curlObjData *curlDataPtr);
+struct TclCurlPostData {
+    char*       fields;
+    curl_off_t  fieldSize;
+    curl_mime*  mime;
+    Tcl_Obj*    mimeDescriptions;
+};
+
+TclCurlPostData* tclcurl_post_get(struct curlObjData* data);
+int     TclCurl_SetPostData(Tcl_Interp* interp,struct curlObjData* curlDataPtr);
+void    TclCurl_FreePostData(struct curlObjData* curlDataPtr);
+void    TclCurl_ResetPostData(struct curlObjData* curlDataPtr);
+int     TclCurl_CopyPostData(Tcl_Interp* interp, struct curlObjData* source,
+                         struct curlObjData* destination);
 /* Internal helper used by the setopts handler table. */
-int     TclCurl_HandleHttpPost(TclCurlOptsArgs *args);
+int     TclCurl_HandleHttpPost(TclCurlOptsArgs* args);
 
 #endif

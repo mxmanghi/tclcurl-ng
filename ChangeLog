@@ -1,10 +1,23 @@
+2026-12-21 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/multi.c,generic/tclcurl.c: Fundamentally revising handler lifecycle
+	in order to have fine control over internal buffers and state. Add mime data
+	copy to handle duplication, thus effectively implementing deep copy of curl
+	handles
+	* generic/tclcurl.h: Groping related fields in the curlObjData structure
+	and endow the code with specialized accessor that expose a clear semantics
+	of their transformation
+
+2026-12-20 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/curl_mime.c, tests/mime.test: Add subparts part type to handle
+	nested mime container in multipart mime messages
+
 2026-12-19 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/tclcurl.[hc]:
 	* configure.ac: 
 	* generic/curl_mime.[hc]: Removing support for conditional building
 	of old deprecated pre 7.56 form handling, add helper to add parts to
 	POST messages, add handling of data encoding within mime/multipart messages
-	* VERSION: Labelling current code as propective 8.1.0
+	* VERSION: Labelling current code as prospective version 8.1.0 of tclcurl
 
 2026-12-18 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/tclcurl.c: fix possible memory leak in SetoptsList
@@ -25,7 +38,7 @@
 	* generic/curl_setopts.[hc]: Add support for more deprecate code control (after
 	libcurl 8.22.0 dropped support of various TLS related options)
 	* doc/tclcurl.n.md.in: Documenting the macro to control inclusion of code
-	deprecated after 8.22.0
+	deprecated after libcurl 8.22.0
 
 2026-09-29 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* VERSION: bumping to version 8.0.4

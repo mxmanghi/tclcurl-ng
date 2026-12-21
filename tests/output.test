@@ -238,4 +238,61 @@ catch {file delete -force $stderrPath}
          [lindex $runResult 3]
 } -result {0 0 1 {0 0 200 1}}
 
+test output-2.1 {duplicate reopens its own files after source reset} -setup {
+    set src [makeFile payload output-source.txt]
+    set dst [file join [temporaryDirectory] output-copy.txt]
+    set log [file join [temporaryDirectory] output-copy.log]
+    set h [curl::init]
+} -body {
+    $h configure -url file://$src -file $dst -stderr $log -verbose 1 -noprogress 1
+    set copy [$h duphandle]
+    $h reset
+    $copy perform
+    set first [::tclcurl::test::slurp_file $dst]
+    ::tclcurl::test::write_text_file $src changed
+    $copy perform
+    list [string trim $first] [::tclcurl::test::slurp_file $dst] [expr {[file size $log] > 0}]
+} -cleanup {
+    catch {$copy cleanup}
+    $h cleanup
+    removeFile $src
+    removeFile $dst
+    removeFile $log
+} -result {payload changed 1}
+
+test output-2.2 {header file and Tcl body callback have separate destinations} -setup {
+    set src [makeFile payload output-body-source.txt]
+    set hdr [file join [temporaryDirectory] output-file-headers.txt]
+    set h [curl::init]
+} -body {
+    set missing [file join $src invalid]
+    $h configure -url file://$src -file $missing -bodyvar body -headervar headers \
+        -writeheader $hdr -noprogress 1
+    $h perform
+    list [string trim $body] [expr {[file size $hdr] > 0}]
+} -cleanup {
+    $h cleanup
+    removeFile $src
+    removeFile $hdr
+} -result {payload 1}
+
+test output-2.3 {retry upload after a later file fails to open} -setup {
+    set src [makeFile payload output-upload-source.txt]
+    set dst [makeFile {} output-upload.txt]
+    set h [curl::init]
+} -body {
+    set missing [file join $src invalid]
+    $h configure -url file://$dst -upload 1 -infile $src -infilesize [file size $src] \
+        -stderr $missing -noprogress 1
+    set failed [catch {$h perform} message]
+    $h configure -stderr stderr
+    $h perform
+    list $failed [expr {$message eq "Couldn't open file $missing"}] \
+        [string trim [::tclcurl::test::slurp_file $dst]]
+} -cleanup {
+    $h cleanup
+    removeFile $src
+    removeFile $dst
+} -result {1 1 payload}
+
 cleanupTests

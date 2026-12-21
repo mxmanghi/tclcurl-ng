@@ -49,15 +49,19 @@ to invoke the TclCurl multi-interface procedures. Each call to <code>multiinit</
 MUST have a corresponding call to <code>cleanup</code> when the operation is complete.</p>
 <p><strong>RETURN VALUE</strong></p>
 <p>The <code>multiHandle</code> to use.</p>
-<h1 id="multihandle-addhandle-easyhandle">multiHandle addhandle ?easyHandle?</h1>
+<h1 id="multihandle-addhandle-easyhandle">multiHandle addhandle easyHandle</h1>
 <p>Each individual transfer is represented by an easy handle. You must create the
 easy handle, configure it with the appropriate options, and then add it to the
 multi stack with the <code>addhandle</code> command.</p>
 <p>If the easy handle is not configured to use a shared or global DNS cache, it
 will use the DNS cache shared by all easy handles associated with the same
 multi handle.</p>
-<p>After an easy handle has been added to a multi stack, you must not call
-<code>perform</code> on that easy handle directly.</p>
+<p>An easy handle can belong to only one multi handle. While attached, its
+<code>configure</code>, <code>setopt</code>, <code>perform</code>, <code>reset</code>, <code>duphandle</code>, and <code>cleanup</code>
+commands return an error. Completion alone does not release membership;
+use <code>removehandle</code> first.</p>
+<p>Multi commands invoked recursively from a libcurl transfer callback return
+an error. Schedule membership changes after the callback returns.</p>
 <p><code>multiHandle</code> is the value returned by the <code>curl::multiinit</code> call.</p>
 <p><strong>RETURN VALUE</strong></p>
 <p>Possible return values are:</p>
@@ -76,8 +80,7 @@ multi handle.</p>
 </dd>
 <dt><code>2</code></dt>
 <dd>
-  Invalid easy handle. This may mean that it is not an easy handle, or that
-it is already in use by this or by another multi handle.
+  Invalid easy handle.
 </dd>
 <dt><code>3</code></dt>
 <dd>
@@ -85,10 +88,14 @@ it is already in use by this or by another multi handle.
 </dd>
 <dt><code>4</code></dt>
 <dd>
-  You found a bug in TclCurl.
+  Transfer preparation or an internal operation failed.
+</dd>
+<dt><code>7</code></dt>
+<dd>
+  The easy handle is already attached or otherwise busy.
 </dd>
 </dl>
-<h1 id="multihandle-removehandle-easyhandle">multiHandle removehandle ?easyHandle?</h1>
+<h1 id="multihandle-removehandle-easyhandle">multiHandle removehandle easyHandle</h1>
 <p>When a transfer is complete, or when you want to stop a transfer before it is
 complete, you can use the <code>removehandle</code> command. Once removed from the multi
 handle, the easy handle can again be used with other easy-interface
@@ -188,6 +195,10 @@ multi stack. For more detailed information, use the
 </ul>
 <p>If there are no messages in the queue, this command returns <code>{"" 0 0 0}</code>.</p>
 <h1 id="multihandle-cleanup">multiHandle cleanup</h1>
+<p>Cleanup detaches the remaining easy handles and releases their transfer
+resources. Their Tcl commands remain available for reset or reuse. Deleting
+the multi command from a transfer callback defers destruction until libcurl
+returns and removes its automatic-transfer event source and queued events.</p>
 <p>This procedure must be the last one called for a multi stack. It is the
 counterpart of <code>curl::multiinit</code> and must be called with the same
 <code>multiHandle</code> that <code>curl::multiinit</code> returned.</p>

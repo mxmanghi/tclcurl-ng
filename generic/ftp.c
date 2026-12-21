@@ -6,11 +6,11 @@
 #include <curl/easy.h>
 #include "tclcompat.h"
 
-const static char *ftpsslccc[] = {
+const static char* ftpsslccc[] = {
     "none", "passive", "active", (char *)NULL
 };
 
-const static char *ftpssl[] = {
+const static char* ftpssl[] = {
     "nope", "try", "control", "all", (char *)NULL
 };
 
