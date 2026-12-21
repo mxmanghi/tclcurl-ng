@@ -734,6 +734,136 @@ test mime-7.5 {duplicate retains final body settings without reopening a superse
     }
 } -cleanup {removeFile duplicate-discarded.txt} -result {retained duplicate-discarded.txt 1}
 
+# Build a pending tree that owns headers, memory data, a file-backed part,
+# and two levels of child containers. The 7bit variant is valid at configure
+# time but fails when libcurl reads the non-ASCII byte during perform.
+proc ::tclcurl::test::pending_mime_tree {handle {encoder binary} {fixture {}}} {
+    if {$fixture eq {}} {
+        set fixture [file join [::tclcurl::test::repo_root] tests tcl9.png]
+    }
+    set children [list \
+        [list buffer [binary format H* 004180ff] encoder $encoder \
+            contentheader {X-Reset-Test:yes}] \
+        [list file $fixture filename retained.png contenttype image/png]]
+    $handle configure -httppost {name previous contents discard-me} \
+        -httppost [list name group contenttype multipart/mixed subparts \
+            [list [list contenttype multipart/mixed subparts $children]]]
+}
+
+# 8.1: Reset must discard both the libcurl tree and the binding's retained
+# descriptions. A second reset exercises already-empty ownership state. A
+# fresh POST must contain exactly one part, with no previously pending data.
+foreach resetCount {1 2} {
+    test mime-8.1-$resetCount "$resetCount resets discard a pending nested MIME tree and permit reuse" \
+        -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle handle {
+            ::tclcurl::test::pending_mime_tree $handle
+            for {set i 0} {$i < $resetCount} {incr i} {$handle reset}
+            $handle configure -httppost [list name fresh buffer [binary format H* 0080ff]]
+            set response [::tclcurl::test::perform_mime_copy $handle]
+            list [dict get $response method] [dict get $response part.1.name] \
+                [dict get $response part.1.body-hex] \
+                [llength [dict keys $response part.*.body-hex]]
+        }
+    } -result {POST fresh 0080ff 1}
+}
+unset resetCount
+
+# 8.2: No transfer is needed to exercise destruction of a configured tree.
+# Test both the public cleanup method and Tcl command deletion, which invokes
+# the command's delete handler. These cases are also suitable for running
+# under a memory checker: command disappearance alone cannot prove no leaks.
+foreach operation {cleanup delete} {
+    test mime-8.2-$operation "$operation destroys an easy handle with unsent nested MIME data" -body {
+        ::tclcurl::test::with_easy_handle handle {
+            ::tclcurl::test::pending_mime_tree $handle
+            if {$operation eq "cleanup"} {$handle cleanup} else {rename $handle {}}
+            # Check now, before another init can reuse this command name.
+            llength [info commands $handle]
+        }
+    } -result 0
+}
+unset operation
+
+# 8.3: perform already releases POST storage on success and on read failure.
+# Subsequent reset or destruction must therefore handle cleared ownership,
+# rather than freeing the old tree/descriptions twice. The reset case proves
+# usability with another upload before explicit cleanup. The direct cleanup
+# and delete cases exercise destruction immediately after each outcome.
+foreach outcome {success read-error} {
+    foreach operation {reset cleanup delete} {
+        test mime-8.3-$outcome-$operation "$operation after a $outcome MIME transfer is safe" \
+            -constraints http_server -body {
+            ::tclcurl::test::with_easy_handle handle {
+                set encoder [expr {$outcome eq "success" ? "binary" : "7bit"}]
+                ::tclcurl::test::pending_mime_tree $handle $encoder
+                set body {}
+                $handle configure -url [::tclcurl::test::server::base_url request-inspect] \
+                    -bodyvar body -httpheader {Expect:} -timeout 5 -noprogress 1
+                set caught [catch {$handle perform} result]
+                if {$outcome eq "success"} {
+                    if {$caught || $result != 0 || [$handle getinfo responsecode] != 200} {
+                        error "expected a successful MIME transfer, got $caught/$result"
+                    }
+                } elseif {!$caught || $result != 26} {
+                    error "expected CURLE_READ_ERROR (26), got $caught/$result"
+                }
+                if {$operation eq "reset"} {
+                    $handle reset
+                    $handle configure -httppost {name fresh contents recovered}
+                    set response [::tclcurl::test::perform_mime_copy $handle]
+                    if {[dict get $response part.1.name] ne "fresh" ||
+                        [dict get $response form.fresh] ne "recovered" ||
+                        [llength [dict keys $response part.*.body-hex]] != 1} {
+                        error "reset retained old MIME parts or prevented reuse"
+                    }
+                    $handle cleanup
+                } elseif {$operation eq "cleanup"} {
+                    $handle cleanup
+                } else {
+                    rename $handle {}
+                }
+                llength [info commands $handle]
+            }
+        } -result 0
+    }
+}
+unset outcome operation
+
+# 8.4: Reset must also clear the descriptions used to rebuild a duplicate.
+# Remove the old file after reset: duplication must neither reopen that file
+# nor resurrect old parts. After configuring distinct fresh bodies on each
+# handle, duplicate once more to exercise the newly recorded descriptions.
+# Transfer the copies and original independently and inspect exact part counts.
+test mime-8.4 {duplication after reset cannot resurrect discarded MIME descriptions} \
+    -constraints http_server -body {
+    set fixture [makeFile discarded mime-reset-discarded.txt]
+    ::tclcurl::test::with_easy_handle original {
+        ::tclcurl::test::pending_mime_tree $original binary $fixture
+        $original reset
+        removeFile mime-reset-discarded.txt
+        set duplicate [$original duphandle]
+        try {
+            $original configure -httppost {name source contents original-body}
+            $duplicate configure -httppost {name copy contents duplicate-body}
+            set grandchild [$original duphandle]
+            try {
+                set results {}
+                foreach h [list $grandchild $duplicate $original] {
+                    set response [::tclcurl::test::perform_mime_copy $h]
+                    lappend results [list [dict get $response part.1.name] \
+                        [binary decode hex [dict get $response part.1.body-hex]] \
+                        [llength [dict keys $response part.*.body-hex]]]
+                }
+                set results
+            } finally {$grandchild cleanup}
+        } finally {$duplicate cleanup}
+    }
+} -cleanup {removeFile mime-reset-discarded.txt} \
+    -result {{source original-body 1} {copy duplicate-body 1} {source original-body 1}}
+
+rename ::tclcurl::test::pending_mime_tree {}
+
 rename ::tclcurl::test::perform_mime_copy {}
 
 cleanupTests

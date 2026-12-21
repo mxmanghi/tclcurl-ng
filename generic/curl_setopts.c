@@ -392,9 +392,9 @@ SetoptSHandle(Tcl_Interp* interp,struct curlObjData* curlData,
     }
     Tcl_Free((char *)infoPtr);
 
-    if (curlData->tcl_shared_cmd_token != shandleDataPtr->tcl_cmd_token) {
+    if (curlData->tcl_cmd_shared_token != shandleDataPtr->tcl_cmd_token) {
         curlDetachShareHandle(curlData);
-        curlData->tcl_shared_cmd_token = shandleDataPtr->tcl_cmd_token;
+        curlData->tcl_cmd_shared_token = shandleDataPtr->tcl_cmd_token;
         curlData->nextSharedHandle = shandleDataPtr->users;
         shandleDataPtr->users = curlData;
     }

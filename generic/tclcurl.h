@@ -115,7 +115,7 @@ struct curlObjData {
 
     CURL*                    curl;
     Tcl_Command              tcl_cmd_token;
-    Tcl_Command              tcl_shared_cmd_token;
+    Tcl_Command              tcl_cmd_shared_token;
     struct curlObjData*      nextSharedHandle;
     Tcl_Interp*              interp;
 

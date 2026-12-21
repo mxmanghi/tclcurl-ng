@@ -47,8 +47,8 @@
     TCL_DECLARE_MUTEX(sslLock)
     TCL_DECLARE_MUTEX(connectLock)
 
-    void curlShareLockFunc  (CURL* handle, curl_lock_data data, curl_lock_access access, void* userptr);
-    void curlShareUnLockFunc(CURL* handle, curl_lock_data data, void* userptr);
+    void curlShareLockFunc   (CURL* handle, curl_lock_data data, curl_lock_access access, void* userptr);
+    void curlShareUnLockFunc (CURL* handle, curl_lock_data data, void* userptr);
 #endif
 #endif
 
@@ -91,11 +91,11 @@ static const char* const commandTable[TCLCURL_CMD_COUNT] = {
 };
 
 static struct shcurlObjData*
-curlGetShareDataFromToken(Tcl_Command tcl_shared_cmd_token)
+curlGetShareDataFromToken(Tcl_Command tcl_cmd_shared_token)
 {
     Tcl_CmdInfo info;
 
-    if ((tcl_shared_cmd_token == NULL) || !Tcl_GetCommandInfoFromToken(tcl_shared_cmd_token,&info)) {
+    if ((tcl_cmd_shared_token == NULL) || !Tcl_GetCommandInfoFromToken(tcl_cmd_shared_token,&info)) {
         return NULL;
     }
 
@@ -105,7 +105,7 @@ curlGetShareDataFromToken(Tcl_Command tcl_shared_cmd_token)
 static void
 curlLinkEasyToShare(struct curlObjData* curlData, struct shcurlObjData* shcurlData)
 {
-    curlData->tcl_shared_cmd_token = shcurlData->tcl_cmd_token;
+    curlData->tcl_cmd_shared_token = shcurlData->tcl_cmd_token;
     curlData->nextSharedHandle = shcurlData->users;
     shcurlData->users = curlData;
 }
@@ -116,7 +116,7 @@ curlDetachShareHandle(struct curlObjData* curlData)
     struct shcurlObjData* shcurlData;
     struct curlObjData** linkPtr;
 
-    if (curlData->tcl_shared_cmd_token == NULL) {
+    if (curlData->tcl_cmd_shared_token == NULL) {
         curlData->nextSharedHandle = NULL;
         return;
     }
@@ -125,7 +125,7 @@ curlDetachShareHandle(struct curlObjData* curlData)
         curl_easy_setopt(curlData->curl, CURLOPT_SHARE, NULL);
     }
 
-    shcurlData = curlGetShareDataFromToken(curlData->tcl_shared_cmd_token);
+    shcurlData = curlGetShareDataFromToken(curlData->tcl_cmd_shared_token);
     if (shcurlData != NULL) {
         for (linkPtr = &shcurlData->users; *linkPtr != NULL; linkPtr = &(*linkPtr)->nextSharedHandle) {
             if (*linkPtr == curlData) {
@@ -135,7 +135,7 @@ curlDetachShareHandle(struct curlObjData* curlData)
         }
     }
 
-    curlData->tcl_shared_cmd_token = NULL;
+    curlData->tcl_cmd_shared_token = NULL;
     curlData->nextSharedHandle = NULL;
 }
 
@@ -212,12 +212,12 @@ curlCreateObjCmd (Tcl_Interp* interp,struct curlObjData*  curlData) {
     Tcl_Command         tcl_cmd_token;
 
     /* We try with curl1, if it already exists with curl2...*/
-    for (i=0;;i++) {
+    for (i = 0;;i++) {
         snprintf(handleName,sizeof(handleName),"curl%d",i);
         if (!Tcl_GetCommandInfo(interp,handleName,&info)) {
             tcl_cmd_token = Tcl_CreateObjCommand(interp,handleName,curlObjCmd,
-                                (ClientData)curlData,
-                                (Tcl_CmdDeleteProc *)curlDeleteCmd);
+                                                 (ClientData)curlData,
+                                                 (Tcl_CmdDeleteProc *)curlDeleteCmd);
             break;
         }
     }
@@ -1442,9 +1442,9 @@ curlDupHandle(Tcl_Interp* interp, struct curlObjData* curlData,
         Tcl_Free((char *)newCurlData);
         return TCL_ERROR;
     }
-    if (newCurlData->tcl_shared_cmd_token != NULL) {
+    if (newCurlData->tcl_cmd_shared_token != NULL) {
         struct shcurlObjData* 
-				shcurlData = curlGetShareDataFromToken(newCurlData->tcl_shared_cmd_token);
+				shcurlData = curlGetShareDataFromToken(newCurlData->tcl_cmd_shared_token);
 
         if (shcurlData == NULL) {
             curl_easy_cleanup(newCurlHandle);
@@ -1847,7 +1847,7 @@ error:
 int
 curlCopyCurlData(struct curlObjData* source, struct curlObjData* copy)
 {
-    copy->tcl_shared_cmd_token = source->tcl_shared_cmd_token;
+    copy->tcl_cmd_shared_token = source->tcl_cmd_shared_token;
     copy->transferText = source->transferText;
     copy->anyAuthFlag = source->anyAuthFlag;
     copy->outFile = tclcurl_file_copy(source->outFile);
@@ -2276,7 +2276,7 @@ curlCleanUpShareCmd(ClientData clientData) {
     while (curlData != NULL) {
         struct curlObjData* next = curlData->nextSharedHandle;
 
-        curlData->tcl_shared_cmd_token = NULL;
+        curlData->tcl_cmd_shared_token = NULL;
         curlData->nextSharedHandle = NULL;
         if (curlData->curl != NULL) {
             curl_easy_setopt(curlData->curl, CURLOPT_SHARE, NULL);

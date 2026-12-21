@@ -269,6 +269,30 @@ Tests that are primarily about easy-handle lifecycle or share-handle lifecycle s
 - mixed textual parts
 - buffer-backed parts
 - file-backed parts
+- reset (including repeated reset) and destruction with pending nested MIME trees
+- reset and destruction after successful transfers and MIME read failures
+- duplication after reset without resurrecting discarded part descriptions
+
+`tests/mime_multi.test` covers MIME uploads through the multi interface:
+
+- removal before sending and during a partially sent upload
+- multi cleanup and command deletion with multiple attached MIME trees
+- easy command deletion and continued use of the multi owner
+- cancellation through the linked cancellation variable
+- deferred easy/multi deletion from upload progress callbacks
+- nested MIME read failure, removal, and reuse
+- successful binary, file-backed, and nested MIME completion and result retrieval
+- repeated uploads using the same easy and multi handles
+- concurrent successes and failure, completion queue draining, and response isolation
+
+Surviving handles are checked for an empty body before a fresh multi upload,
+without calling `reset` to conceal stale state. Active-upload tests use bounded
+polling and throttled uploads to establish that bytes have been sent. These
+checks require the HTTP test server and can be run with:
+
+```bash
+tclsh tests/all.tcl -file mime_multi.test
+```
 
 ## HTTPS setup
 
