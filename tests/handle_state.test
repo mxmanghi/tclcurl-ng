@@ -1,0 +1,96 @@
+# handle_state.test -- ownership of optional easy handle settings.
+package require tcltest
+namespace import ::tcltest::*
+source [file join [file dirname [file normalize [info script]]] support.tcl]
+source [file join [file dirname [file normalize [info script]]] http_common.tcl]
+::tclcurl::test::load_package
+
+test handle-state-1.1 {duplicate publishes errors after source cleanup and can disable them} -setup {
+    set h [curl::init]
+    set copy {}
+} -body {
+    $h configure -url file://[file normalize [info script]]/missing -noprogress 1 \
+        -errorbuffer oldError -errorbuffer errors(detail)
+    set copy [$h duphandle]
+    $h cleanup
+    set failed [catch {$copy perform}]
+    set published [expr {[string length $errors(detail)] > 0}]
+    $copy configure -errorbuffer {}
+    set errors(detail) untouched
+    list $failed $published [info exists oldError] [catch {$copy perform}] $errors(detail)
+} -cleanup {
+    catch {$copy cleanup}
+    catch {$h cleanup}
+    unset -nocomplain oldError errors
+} -result {1 1 0 1 untouched}
+
+test handle-state-1.2 {duplicate owns its callbacks and consumes a linked cancellation once} -setup {
+    set h [curl::init]
+    set copy {}
+    set src [makeFile payload handle-state.txt]
+    set ::completed 0
+    proc ::countProgress {args} {incr ::progressCalls}
+    set ::progressCalls 0
+} -body {
+    $h configure -url file://$src -bodyvar body -progressproc ::countProgress \
+        -noprogress 0 -canceltransvarname ::cancelDownload -command {incr ::completed}
+    set copy [$h duphandle]
+    $h reset
+    set ::cancelDownload 1
+    set failed [catch {$copy perform}]
+    $copy perform
+    set consumed $::cancelDownload
+    $copy reset
+    set ::cancelDownload detached
+    list $failed $consumed [string trim $body] [expr {$::progressCalls > 0}] \
+        $::completed $::cancelDownload
+} -cleanup {
+    catch {$copy cleanup}
+    $h cleanup
+    removeFile $src
+    rename ::countProgress {}
+    unset -nocomplain ::cancelDownload ::completed ::progressCalls body
+} -result {1 0 payload 1 2 detached}
+
+test handle-state-1.3 {list and wildcard settings survive independent replacement and cleanup} -setup {
+    set h [curl::init]
+    set copy {}
+} -body {
+    set options {-httpheader -quote -prequote -postquote -http200aliases -mailrcpt -resolve -telnetoptions}
+    foreach opt $options {
+        $h configure $opt {first second}
+    }
+    $h configure -chunkbgnproc begin -chunkbgnvar fileInfo -chunkendproc end -fnmatchproc match
+    set copy [$h duphandle]
+    $h cleanup
+    foreach opt $options {
+        $copy configure $opt replaced $opt {}
+    }
+    $copy configure -chunkbgnproc {} -chunkbgnvar other -chunkendproc {} -fnmatchproc {}
+    $copy reset
+} -cleanup {
+    catch {$copy cleanup}
+    catch {$h cleanup}
+} -result {}
+
+test handle-state-2.1 {duplicate retains request data and headers after invalid replacement and source reset} -constraints http_server -setup {
+    set h [curl::init]
+    set copy {}
+} -body {
+    $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+        -httpheader [list "Expect:" "X-TclCurl-Test: original"] -noprogress 1 \
+        -postfieldsize 3 -postfields abcdef -bodyvar body -headervar headers
+    set copy [$h duphandle]
+    $h reset
+    set rejected [catch {$copy configure -httpheader "\{"}]
+    $copy perform
+    set response [::tclcurl::test::parse_server_response $body]
+    list $rejected [dict get $response x-tclcurl-test] [dict get $response method] \
+        [dict get $response content-length] [expr {[array size headers] > 0}]
+} -cleanup {
+    catch {$copy cleanup}
+    $h cleanup
+    unset -nocomplain body headers
+} -result {1 original POST 3 1}
+
+cleanupTests

@@ -1,0 +1,188 @@
+# lifecycle.test -- easy/multi ownership and callback reentry.
+package require tcltest
+namespace import ::tcltest::*
+source [file join [file dirname [file normalize [info script]]] support.tcl]
+::tclcurl::test::load_package
+
+namespace eval ::lifecycle {
+    variable easy
+    variable multi
+    variable seen
+    variable action
+    variable results
+    variable url "file://[file normalize [info script]]"
+}
+proc ::lifecycle::callback {args} {
+    variable seen
+    variable action
+    variable results
+    if {!$seen} {
+        set seen 1
+        set results [uplevel #0 $action]
+    }
+    return 0
+}
+proc ::lifecycle::prepare {script} {
+    variable easy
+    variable seen 0
+    variable action $script
+    variable results {}
+    variable url
+    set easy [curl::init]
+    $easy configure -url $url -bodyvar ::lifecycle::body \
+        -progressproc ::lifecycle::callback -noprogress 0
+    return $easy
+}
+proc ::lifecycle::cleanup {} {
+    foreach name {multi easy} {
+        if {[info exists ::lifecycle::$name]} {
+            set handle [set ::lifecycle::$name]
+            if {[llength [info commands $handle]]} {catch {$handle cleanup}}
+        }
+    }
+}
+
+test lifecycle-1.1 {easy callback rejects destructive operations and recursive perform} -body {
+    set h [::lifecycle::prepare {
+        set result {}
+        foreach operation {reset cleanup perform duphandle {configure -url invalid}} {
+            lappend result [catch {$::lifecycle::easy {*}$operation} message]
+            lappend result [string match {handle is busy*} $message]
+        }
+        set result
+    }]
+    list [$h perform] $::lifecycle::seen $::lifecycle::results [catch {$h reset}]
+} -cleanup {::lifecycle::cleanup} -result {0 1 {1 1 1 1 1 1 1 1 1 1} 0}
+
+test lifecycle-1.2 {direct command deletion in an easy callback defers destruction} -body {
+    set h [::lifecycle::prepare {rename $::lifecycle::easy {}}]
+    list [$h perform] $::lifecycle::seen [llength [info commands $h]]
+} -cleanup {::lifecycle::cleanup} -result {0 1 0}
+
+test lifecycle-1.3 {preparation failure returns the handle to idle} -body {
+    set h [curl::init]
+    set ::lifecycle::easy $h
+    $h configure -file [file join [temporaryDirectory] absent-lifecycle-dir output]
+    set failed [catch {$h perform}]
+    $h reset
+    $h configure -url $::lifecycle::url -bodyvar ::lifecycle::body
+    list $failed [$h perform]
+} -cleanup {::lifecycle::cleanup} -result {1 0}
+
+test lifecycle-2.1 {multi membership guards easy operations and survives wrong-owner removal} -body {
+    set h [::lifecycle::prepare {}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    set other [curl::multiinit]
+    try {
+        $m addhandle $h
+        set result [list [catch {$h reset}] [catch {$h cleanup}] \
+            [catch {$h perform}] [catch {$m addhandle $h}] \
+            [catch {$other removehandle $h}] [catch {$h reset}]]
+        $m removehandle $h
+        lappend result [catch {$h reset}]
+        set result
+    } finally {$other cleanup}
+} -cleanup {::lifecycle::cleanup} -result {1 1 1 1 1 1 0}
+
+test lifecycle-2.2 {completed multi transfer stays attached until removal} -body {
+    set h [::lifecycle::prepare {}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    while {[$m perform]} {}
+    set info [$m getinfo]
+    set busy [catch {$h reset}]
+    $m removehandle $h
+    list [expr {[lindex $info 0] eq $h}] [lindex $info 2] $busy [catch {$h reset}]
+} -cleanup {::lifecycle::cleanup} -result {1 0 1 0}
+
+test lifecycle-2.3 {multi destruction releases membership and preserves easy handles} -body {
+    set h [::lifecycle::prepare {}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m cleanup
+    list [catch {$h reset}] [$h configure -url $::lifecycle::url -bodyvar ::lifecycle::body] [$h perform]
+} -cleanup {::lifecycle::cleanup} -result {0 {} 0}
+
+test lifecycle-2.4 {deleting an attached easy command removes its membership} -body {
+    set h [::lifecycle::prepare {}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    rename $h {}
+    list [$m perform] [llength [info commands $h]]
+} -cleanup {::lifecycle::cleanup} -result {0 0}
+
+test lifecycle-2.5 {deleting an easy command inside multi callback is deferred} -body {
+    set h [::lifecycle::prepare {rename $::lifecycle::easy {}}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m perform
+    list $::lifecycle::seen [llength [info commands $h]] [$m perform]
+} -cleanup {::lifecycle::cleanup} -result {1 0 0}
+
+test lifecycle-2.6 {deleting the multi command inside its callback is deferred} -body {
+    set h [::lifecycle::prepare {rename $::lifecycle::multi {}}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m perform
+    list $::lifecycle::seen [llength [info commands $m]] [catch {$h reset}]
+} -cleanup {::lifecycle::cleanup} -result {1 0 0}
+
+test lifecycle-2.7 {multi rejects callback reentry and removal while executing} -body {
+    set h [::lifecycle::prepare {
+        list [catch {$::lifecycle::multi perform}] \
+            [catch {$::lifecycle::multi removehandle $::lifecycle::easy}] \
+            [catch {$::lifecycle::multi cleanup}]
+    }]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m perform
+    set ::lifecycle::results
+} -cleanup {::lifecycle::cleanup} -result {1 1 1}
+
+test lifecycle-2.8 {multi rejects non-easy commands without dereferencing their data} -body {
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    list [catch {$m addhandle puts}] [catch {$m addhandle nonexistent}] [catch {$m addhandle}]
+} -cleanup {::lifecycle::cleanup} -result {1 1 1}
+
+test lifecycle-2.9 {auto bootstrap deletion also removes the event source} -body {
+    set h [::lifecycle::prepare {rename $::lifecycle::multi {}}]
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m auto
+    update
+    list $::lifecycle::seen [llength [info commands $m]] [catch {$h reset}]
+} -cleanup {::lifecycle::cleanup} -result {1 0 0}
+
+test lifecycle-2.10 {failed multi preparation releases the easy handle} -body {
+    set h [curl::init]
+    set ::lifecycle::easy $h
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $h configure -file [file join [temporaryDirectory] absent-lifecycle-dir output]
+    set failed [catch {$m addhandle $h}]
+    $h reset
+    $h configure -url $::lifecycle::url -bodyvar ::lifecycle::body
+    $m addhandle $h
+    while {[$m perform]} {}
+    $m removehandle $h
+    list $failed [catch {$h reset}]
+} -cleanup {::lifecycle::cleanup} -result {1 0}
+
+test lifecycle-2.11 {callback deletion of both easy handles and their owner is deferred} -body {
+    set h [::lifecycle::prepare {
+        rename $::lifecycle::easy {}
+        rename $::lifecycle::other {}
+        rename $::lifecycle::multi {}
+    }]
+    set other [set ::lifecycle::other [curl::init]]
+    $other configure -url $::lifecycle::url -bodyvar ::lifecycle::otherBody
+    set m [set ::lifecycle::multi [curl::multiinit]]
+    $m addhandle $h
+    $m addhandle $other
+    $m perform
+    list $::lifecycle::seen [llength [info commands $h]]         [llength [info commands $other]] [llength [info commands $m]]
+} -cleanup {
+    ::lifecycle::cleanup
+    if {[info exists other] && [llength [info commands $other]]} {catch {$other cleanup}}
+} -result {1 0 0 0}
+
+cleanupTests
