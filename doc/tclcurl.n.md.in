@@ -1710,6 +1710,18 @@ default with **curlHandle reset**.
     OCSP response or if the response indicates a problem. This option is
     supported only by some TLS backends, including OpenSSL and GnuTLS.
 
+**-pinnedpublickey**
+:   Pass a public key to pin for the initial TLS peer. The value can be the
+    name of a PEM or DER public-key file, or one or more base64-encoded
+    SHA-256 hashes prefixed with `sha256//` and separated by semicolons.
+    For example: `sha256//BASE64_HASH`.
+
+    The peer's public key must match one of the specified keys or hashes for
+    the transfer to succeed. Pinning is independent of
+    **-sslverifypeer**; normal certificate and host-name verification should
+    remain enabled. Redirects to other origins are not checked against this
+    pin. Support depends on the protocols and TLS backend used by libcurl.
+
 **-cainfo**
 :   Pass the name of a file containing one or more CA certificates used to
     verify the peer certificate.
