@@ -27,10 +27,12 @@ struct TclCurlPostData {
     curl_off_t  fieldSize;
     curl_mime*  mime;
     Tcl_Obj*    mimeDescriptions;
+    Tcl_Obj*    readError;
 };
 
 TclCurlPostData* tclcurl_post_get(struct curlObjData* data);
 int     TclCurl_SetPostData(Tcl_Interp* interp,struct curlObjData* curlDataPtr);
+void    TclCurl_MimeReportError(struct curlObjData* data);
 void    TclCurl_FreePostData(struct curlObjData* curlDataPtr);
 void    TclCurl_ResetPostData(struct curlObjData* curlDataPtr);
 int     TclCurl_CopyPostData(Tcl_Interp* interp, struct curlObjData* source,

@@ -546,7 +546,9 @@ curlPerform(Tcl_Interp* interp,CURL* curlHandle,struct curlObjData* curlData) {
     }
     curlData->state = TCLCURL_EASY_RUNNING;
     exitCode = curl_easy_perform(curlHandle);
-    resultPtr = Tcl_NewIntObj(exitCode);
+    TclCurl_MimeReportError(curlData);
+    resultPtr = curlData->postData && curlData->postData->readError
+        ? curlData->postData->readError : Tcl_NewIntObj(exitCode);
     Tcl_SetObjResult(interp,resultPtr);
     curlCloseFiles(curlData);
     TclCurl_ResetPostData(curlData);

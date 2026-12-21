@@ -183,18 +183,10 @@ default with **curlHandle reset**.
 :   File in which the transferred data will be saved.
 
 **-readproc**
-:   Sets a Tcl procedure that TclCurl calls whenever it needs to read data to
-    send to the peer. The procedure must take one parameter, which contains the
-    maximum number of bytes to read. It should return the actual number of
-    bytes read, or `0` if you want to stop the transfer.
-
-    If you stop the current transfer by returning `0` prematurely, for example
-    after indicating that you would upload *N* bytes but uploading fewer than
-    *N*, the server may appear to hang while waiting for the remaining data.
-
-    When doing TFTP uploads, you must return exactly the amount of data
-    requested by the callback. Otherwise, the server may treat it as the final
-    packet and end the transfer.
+:   Sets a Tcl procedure called with the maximum number of bytes to supply
+    for an upload. Return the bytes themselves, or an empty byte sequence for
+    EOF. This is the untagged easy callback, not the MIME part protocol.
+    See **tclcurl-callbacks(n)** for the contract and examples.
 
 **-infile**
 :   File from which the data will be transferred.
@@ -915,6 +907,14 @@ default with **curlHandle reset**.
 
     See `examples/legacy/httpPost.tcl` and
     `examples/legacy/httpBufferPost.tcl` for additional examples.
+
+    **Callback-backed bodies**
+
+    Use **'readproc'** with a nonempty Tcl command-prefix list to supply a
+    part's body through Tcl code. See **tclcurl-callbacks(n)** for the complete
+    `size`, `read`, and `seek` protocol, tagged results, pause/resume, ownership,
+    error handling, and examples. This differs from the easy **-readproc**
+    option. Pending callback-backed MIME bodies cannot be duplicated.
 
     **Errors**
 
@@ -2527,7 +2527,7 @@ This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with **cleanup**.
 
-Pending MIME data configured with **-httppost** is copied into an independent
+Pending MIME data configured with **-httppost**, except callback-backed bodies, is copied into an independent
 MIME tree, including nested parts, in-memory body bytes, headers, filenames,
 and encoders. Either handle may be changed, reset, performed, or cleaned up
 without changing the other's pending MIME data. Data already cleared by a

@@ -1,0 +1,229 @@
+.\" -*- mode: troff; coding: utf-8 -*-
+.TH "tclcurl-callbacks" "n" "21 December 2026" "TclCurl 8.1.0" "TclCurl Callback Transfers"
+.SH NAME
+.LP
+tclcurl-callbacks - Tcl callbacks for supplying transfer and MIME body data
+.SH SYNOPSIS
+.LP
+.EX
+curlHandle configure -httppost [list name field readproc commandPrefix]
+{*}$commandPrefix size
+{*}$commandPrefix read capacity
+{*}$commandPrefix seek offset origin
+
+curlHandle configure -readproc procedureName
+curlHandle pause
+curlHandle resume
+.EE
+.SH DESCRIPTION
+.LP
+TclCurl can obtain outgoing data from Tcl code instead of a fixed buffer or
+file. There are two distinct interfaces:
+.IP "\(bu" 3
+The \fBreadproc\fR attribute inside \fB-httppost\fR supplies one MIME part\(cqs body.
+It uses a command-prefix list and the tagged protocol described below.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+The easy handle\(cqs \fB-readproc\fR option supplies upload data through the
+older, untagged interface described under \fBEASY READ CALLBACK\fR.
+.LP
+Neither callback directly fills a C buffer. Tcl returns the bytes, and the
+binding copies them into libcurl\(cqs buffer and returns their byte count.
+An ASCII \f(CR0\fR and a NUL byte each count as one byte, not end of input.
+.SH MIME CALLBACK PROTOCOL
+.LP
+Use \fB\(oqreadproc\(cq\fR followed by a nonempty Tcl command-prefix list as a
+part\(cqs body source. TclCurl evaluates the prefix at global scope with
+an operation and its arguments appended. This per-part attribute is
+separate from the easy handle\(cqs \fB-readproc\fR option.
+.IP "\(bu" 3
+\f(CRprefix size\fR is called during configuration. Return \f(CRsize N\fR, where N
+is a nonnegative integer representable by libcurl\(cqs \f(CRcurl_off_t\fR, or
+\f(CRunknown\fR. N counts source bytes before MIME transfer encoding. A zero
+length describes an empty body. Invalid results or Tcl errors fail
+configuration and discard all pending POST data. Do not reset, configure,
+perform, duplicate, or destroy the handle from this callback.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\f(CRprefix read capacity\fR is called when libcurl needs input. Return one
+of the tagged messages listed below.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\f(CRprefix seek offset origin\fR moves the input position. Origin is \f(CRset\fR,
+\f(CRcur\fR, or \f(CRend\fR; offset is a signed source-byte offset. Return \f(CRok\fR after
+positioning the source, \f(CRfail\fR to fail the operation, or \f(CRcantseek\fR if
+seeking is unavailable and libcurl may try a workaround. Rewind is
+\f(CRseek 0 set\fR. Invalid results and Tcl errors fail seeking with a
+diagnostic. For known-length bodies, successful positions must stay
+between zero and N inclusive.
+.LP
+The \fBread\fR operation must return exactly one of these Tcl lists:
+.IP "\(bu" 3
+\f(CRdata bytes\fR: a nonempty byte-array payload, no longer than requested.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\f(CReof\fR: end of this part, returning zero bytes to libcurl.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\f(CRabort\fR: abort the transfer with \f(CRCURLE_ABORTED_BY_CALLBACK\fR (42).
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\f(CRpause\fR: suspend reading; resume with the handle\(cqs \fBresume\fR method.
+.LP
+For example, \f(CRreturn [list data $bytes]\fR sends bytes, whereas \f(CRreturn eof\fR
+ends the part. Neither a NUL byte nor the character \f(CR0\fR is an EOF marker.
+Unknown tags, incorrect argument counts, empty/oversized data, and Tcl
+errors abort reading. Easy \fBperform\fR reports the diagnostic; an
+\fB-errorbuffer\fR also receives it. Multi transfers retain their numeric
+completion code; retrieving it with multi \fBgetinfo\fR publishes the
+diagnostic through \fB-errorbuffer\fR.
+.PP
+Unknown-length bodies may use HTTP chunked transfer. For declared lengths,
+early EOF or excess data aborts reading with a diagnostic. Libcurl need
+not request another read after N bytes have been supplied. A known source
+length does not guarantee a known encoded length (for example with
+quoted-printable). Paused easy transfers require an application mechanism
+to resume; the multi interface allows resuming between \fBperform\fR calls.
+.PP
+This operation-based protocol replaces the earlier experimental callback
+invocation that passed only a capacity argument.
+.PP
+As with other body sources, the last source attribute wins. TclCurl owns
+the retained command prefix, but the application owns any external stream
+or Tcl state used by the command. No Tcl cleanup callback is invoked.
+\fBduphandle\fR rejects pending callback-backed MIME bodies, including nested
+ones: external stream state cannot be copied implicitly. External-state
+cloning is not yet supported.
+.SH PAUSING AND RESUMING
+.LP
+Returning \f(CRpause\fR from a MIME reader consumes no data. Retain the current
+input position and return data from that same position when called again.
+Once input is ready, call:
+.LP
+.EX
+$curlHandle resume
+.EE
+.PP
+\fBresume\fR may immediately invoke the callback, so make the data available
+before calling it. With the multi interface, call \fBresume\fR between calls
+to the multi handle\(cqs \fBperform\fR, then continue driving transfers.
+A synchronous easy \fBperform\fR does not return merely because input paused;
+it requires another application mechanism to arrange resumption. A Tcl timer
+alone does not ensure the event loop runs during synchronous \fBperform\fR.
+.SH LIFETIME AND ERRORS
+.LP
+Size discovery invokes Tcl during configuration; reads and seeks invoke Tcl
+while libcurl is processing the transfer. Keep command prefixes, channels,
+and application state usable for the required lifetime. Avoid destructive
+handle operations from callbacks. A callback error must not be used as an
+EOF indication: it fails configuration or aborts the transfer.
+.PP
+The binding releases its retained prefix when a part is replaced or its MIME
+tree is discarded. The application must close its channels and release its
+own state. Reset, transfer completion, and cleanup do not invoke a Tcl
+resource-cleanup callback.
+.PP
+For declared lengths, provide exactly the stated number of source bytes.
+Do not confuse a part\(cqs length with the complete multipart request length,
+which includes headers and boundaries. Data must remain reproducible when
+redirects or authentication require a rewind. A nonseekable producer can
+return \f(CRcantseek\fR; this does not guarantee that replay will succeed.
+.SH EXAMPLE: A SEEKABLE FILE SOURCE
+.LP
+This command prefix uses a binary Tcl channel. Its size operation obtains
+the full length without changing the current position; its seek operation
+maps the protocol origins to Tcl\(cqs channel origins.
+.LP
+.EX
+proc mimeFileSource {channel operation args} {
+    switch -- $operation {
+        size {
+            set position [tell $channel]
+            seek $channel 0 end
+            set length [tell $channel]
+            seek $channel $position start
+            return [list size $length]
+        }
+        read {
+            lassign $args capacity
+            set bytes [read $channel $capacity]
+            if {[string length $bytes] == 0} {
+                return eof
+            }
+            return [list data $bytes]
+        }
+        seek {
+            lassign $args offset origin
+            set origins [dict create set start cur current end end]
+            if {[catch {seek $channel $offset [dict get $origins $origin]}]} {
+                return fail
+            }
+            return ok
+        }
+        default {error \(dqunknown MIME operation: $operation\(dq}
+    }
+}
+
+proc uploadWithCallback {url path} {
+    set channel [open $path rb]
+    set handle [curl::init]
+    try {
+        $handle configure -url $url -bodyvar response \e
+            -httppost [list name attachment filename [file tail $path] \e
+                readproc [list mimeFileSource $channel]]
+        $handle perform
+        return $response
+    } finally {
+        $handle cleanup
+        close $channel
+    }
+}
+.EE
+.PP
+This example assumes a seekable file whose contents remain stable throughout
+the transfer. For nonblocking channels, an empty read need not mean EOF;
+check channel state and arrange pause/resume instead.
+.SH EASY READ CALLBACK
+.LP
+The easy handle\(cqs \fB-readproc\fR option predates the MIME protocol. TclCurl
+calls the named procedure with one argument: the maximum number of bytes
+requested. Return the bytes themselves, not their length or a tagged list.
+Return an empty byte sequence to indicate EOF; a Tcl error aborts reading.
+.LP
+.EX
+proc uploadReader {capacity} {
+    global uploadChannel
+    return [read $uploadChannel $capacity]
+}
+.EE
+.PP
+Do not return the integer \f(CR0\fR to signal EOF: it supplies the character \f(CR0\fR.
+Never return more bytes than requested. If an upload length was configured,
+ending input early may leave the server waiting for missing bytes. TFTP
+uploads require full requested blocks except for the final block.
+.PP
+The easy \fB-readproc\fR interface does not use the MIME \f(CRsize\fR, \f(CRread\fR, or
+\f(CRseek\fR operations and does not interpret \f(CR{pause}\fR or \f(CR{abort}\fR as control
+messages. See \fBTclCurl(n)\fR for upload configuration and the other callback
+options, including \fB-writeproc\fR, \fB-progressproc\fR, and \fB-command\fR.
+.SH SEE ALSO
+.LP
+TclCurl(n), tclcurl\fImulti(n), curl\fRmime\fIdata\fRcb(3), curl\fIeasy\fRpause(3)

@@ -1,0 +1,468 @@
+# mime_multi.test -- MIME completion, cancellation, and destruction in multi transfers.
+#
+# At the core of the multi interface lies the addhandle methods that
+# attaches an easy handle's pending MIME tree to libcurl.
+# It's important to check a multi transfer handle behavior when finishing or 
+# failing. 
+# 
+# These tests exercise those boundaries with nested memory- and file-backed
+# parts, then check observable state and reuse through the HTTP test server.
+# They detect stale bodies and unusable handles; proving absence of leaks or
+# invalid memory accesses additionally requires a memory diagnostic tool.
+
+package require tcltest
+namespace import ::tcltest::*
+source [file join [file dirname [file normalize [info script]]] support.tcl]
+::tclcurl::test::load_package
+
+# Keep handles and callback state in a namespace because libcurl invokes Tcl
+# callbacks at global scope. Track every created handle so failed assertions
+# cannot leave live transfers behind and contaminate subsequent tests.
+
+namespace eval ::mime_multi {
+    variable easies {}
+    variable multis {}
+    variable easy
+    variable multi
+    variable seen 0
+    variable action {}
+    variable cancel 0
+    variable body {}
+    variable fixture [file join [file dirname [file normalize [info script]]] tcl9.png]
+}
+
+proc ::mime_multi::new_multi {} {
+    variable multis
+    set m [curl::multiinit]
+    lappend multis $m
+    return $m
+}
+
+proc ::mime_multi::new_easy {} {
+    variable easies
+    variable fixture
+    set h [curl::init]
+    lappend easies $h
+    # A throttled body ensures cancellation can happen during upload, rather
+    # than depending on a race with the server's response. Include both child
+    # containers and file data in the tree being released.
+    set payload [binary format a262144 MIME-cancellation]
+    set children [list [list buffer $payload contenttype application/octet-stream] \
+                       [list file $fixture contenttype image/png]]
+
+    $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                 -httppost [list name old contenttype multipart/mixed subparts \
+                           [list [list contenttype multipart/mixed subparts $children]]] \
+                 -bodyvar ::mime_multi::body -httpheader {Expect:} \
+                 -maxsendspeed 8192 -timeout 10 -noprogress 1
+    return $h
+}
+
+# Establish membership without driving the transfer. "pending" therefore
+# means attached to a multi owner but with no perform call yet, not merely
+# configured on a standalone easy handle.
+
+proc ::mime_multi::prepare {} {
+    variable easy [new_easy]
+    variable multi [new_multi]
+    variable seen 0
+    variable action {}
+    variable cancel 0
+    $easy configure -progressproc ::mime_multi::progress \
+                    -noprogress 0 \
+                    -canceltransvarname ::mime_multi::cancel
+    $multi addhandle $easy
+}
+
+# Mark the first partial upload: bytes must have left libcurl, but the full
+# request must not yet have been sent. Run the optional action exactly once,
+# while libcurl is still on the C callback stack. This is the dangerous point
+# for immediate destruction, since libcurl can still reference MIME storage.
+
+proc ::mime_multi::progress {dltotal dlnow ultotal ulnow} {
+    variable seen
+    variable action
+    if {!$seen && $ulnow > 0 && $ulnow < $ultotal} {
+        set seen 1
+        if {$action ne {}} {uplevel #0 $action}
+    }
+    return 0
+}
+
+# Drive transfers until the callback observes partial-send progress. A zero
+# running count before that observation is a failure, not proof of activity.
+# Check seen before another call: the callback may have deleted the multi
+# command during this perform. The deadline prevents a stalled server from
+# hanging the suite; the short sleeps avoid busy polling.
+
+proc ::mime_multi::start_upload {} {
+    variable multi
+    variable seen
+    set deadline [expr {[clock milliseconds] + 5000}]
+    while {!$seen} {
+        set running [$multi perform]
+        if {$seen} {break}
+        if {!$running || [clock milliseconds] >= $deadline} {
+            error "MIME upload did not reach partial-send progress"
+        }
+        after 5
+    }
+}
+
+# A multi perform result counts running transfers; it is not the individual
+# transfer's CURLcode. Once that count reaches zero, read the completion
+# message and verify both its handle and its exact result. Callers here expect
+# a single completion. Membership is intentionally left intact for the test
+# to check and explicitly remove.
+
+proc ::mime_multi::finish {m h expectedCode} {
+    set deadline [expr {[clock milliseconds] + 6000}]
+    while {[$m perform]} {
+        if {[clock milliseconds] >= $deadline} {error "multi transfer did not finish"}
+        after 5
+    }
+    set info [$m getinfo]
+    if {[lindex $info 0] ne $h || [lindex $info 2] != $expectedCode} {
+        error "unexpected completion: $info (expected $h, code $expectedCode)"
+    }
+    return $info
+}
+
+# Decode the inspection endpoint's key=value response. Split only at the
+# first equals sign so values containing '=' remain intact. Part body hex
+# allows byte-for-byte assertions without Tcl text encoding transformations.
+
+proc ::mime_multi::response {{bodyVar ::mime_multi::body}} {
+    upvar #0 $bodyVar body
+    set result {}
+    foreach line [split [string trim $body] \n] {
+        set separator [string first = $line]
+        if {$separator >= 0} {
+            dict set result [string range $line 0 [expr {$separator - 1}]] \
+                            [string range $line [expr {$separator + 1}] end]
+        }
+    }
+    return $result
+}
+
+proc ::mime_multi::reuse {h} {
+
+    # Do not reset: that would conceal a stale MIME tree left by removal.
+    # First perform a bodyless GET through the easy interface. This also
+    # proves the handle is no longer considered attached/busy. Disable the
+    # cancellation callback and upload throttle so they cannot affect reuse.
+
+    $h configure -noprogress 1 -maxsendspeed 0 -httpget 1
+    $h perform
+    set empty [response]
+    if {[$h getinfo responsecode] != 200   || [dict get $empty method] ne "GET" ||
+        [dict get $empty body-length] != 0 || [dict exists $empty part.1.name]} {
+        error "cancelled MIME body survived removal"
+    }
+
+    # Then attach a new body to a new multi owner. A leftover binding-side
+    # MIME tree would append this part to the old tree. Require exactly the
+    # expected first part and no second part; the embedded NUL/high bytes also
+    # check that the replacement body is transmitted without text conversion.
+
+    $h configure -httppost [list name fresh buffer [binary format H* 0001ff80]]
+    set m [new_multi]
+    $m addhandle $h
+    finish $m $h 0
+
+    # Removal transfers the multi response into bodyvar and releases POST
+    # storage. Inspect the response only after that operation.
+
+    $m removehandle $h
+    set fresh [response]
+    if {[$h getinfo responsecode] != 200 || [dict get $fresh method] ne "POST" ||
+        [dict get $fresh part.1.name] ne "fresh" ||
+        [dict get $fresh part.1.body-hex] ne "0001ff80" ||
+        [dict exists $fresh part.2.name]} {
+        error "fresh MIME upload contains stale or incorrect parts"
+    }
+    return 1
+}
+
+proc ::mime_multi::cleanup {} {
+    variable multis
+    variable easies
+    # Destroy owners before easy handles, even if a test assertion failed.
+    foreach h [concat $multis $easies] {
+        if {[llength [info commands $h]]} {catch {$h cleanup}}
+    }
+    set multis {}
+    set easies {}
+    variable action {}
+    variable body {}
+}
+
+# Run the same ownership operations at two distinct times: before any I/O,
+# and after a confirmed partial upload. Both must release the complete tree.
+
+foreach phase {pending active} {
+    # 1.1: Explicit removal is the ordinary cancellation path between perform
+    # calls. The owner must report no running transfers, and the detached easy
+    # handle must accept both an empty request and a fresh MIME upload.
+    test mime-multi-1.1-$phase "removing a $phase MIME upload clears its tree and permits reuse" \
+        -constraints http_server -setup {::mime_multi::prepare} -body {
+        if {$phase eq "active"} {::mime_multi::start_upload}
+        set h $::mime_multi::easy
+        set m $::mime_multi::multi
+        $m removehandle $h
+        list [$m perform] [::mime_multi::reuse $h]
+    } -cleanup {::mime_multi::cleanup} -result {0 1}
+
+    # 1.2: Destroy the multi through its public cleanup method and through
+    # Tcl command deletion. Two attached trees exercise traversal of the
+    # membership list. Both easy commands must survive with their old POST
+    # data cleared. In the active variant, partial upload is established for
+    # the primary handle; the second handle need only be attached.
+    foreach operation {cleanup delete} {
+        test mime-multi-1.2-$phase-$operation "$operation of a multi owner releases $phase MIME trees" \
+            -constraints http_server -setup {::mime_multi::prepare} -body {
+            set h $::mime_multi::easy
+            set m $::mime_multi::multi
+            set other [::mime_multi::new_easy]
+            $m addhandle $other
+            if {$phase eq "active"} {::mime_multi::start_upload}
+            if {$operation eq "cleanup"} {$m cleanup} else {rename $m {}}
+            list [llength [info commands $m]] [::mime_multi::reuse $h] [::mime_multi::reuse $other]
+        } -cleanup {::mime_multi::cleanup} -result {0 1 1}
+    }
+
+    # 1.3: Delete the easy command while its multi owner survives. The delete
+    # handler must remove membership before releasing the MIME tree. Verify
+    # that the owner becomes empty and can subsequently run another upload.
+    test mime-multi-1.3-$phase "deleting an easy command detaches its $phase MIME tree" \
+        -constraints http_server -setup {::mime_multi::prepare} -body {
+        set h $::mime_multi::easy
+        set m $::mime_multi::multi
+        if {$phase eq "active"} {::mime_multi::start_upload}
+        rename $h {}
+
+        # Capture deletion now: a later init may reuse the same command name.
+        set deleted [expr {![llength [info commands $h]]}]
+        set empty [$m perform]
+
+        # The same multi owner remains usable with another easy handle.
+        set other [::mime_multi::new_easy]
+        $other reset
+        $other configure -url [::tclcurl::test::server::base_url request-inspect]   \
+                         -httppost {name fresh contents replacement}                \
+                         -httpheader {Expect:} \
+                         -bodyvar ::mime_multi::body -timeout 5 -noprogress 1
+
+        $m addhandle $other
+        ::mime_multi::finish $m $other 0
+        $m removehandle $other
+        list $deleted $empty [dict get [::mime_multi::response] form.fresh]
+    } -cleanup {::mime_multi::cleanup} -result {1 0 replacement}
+}
+unset phase operation
+
+# 2.1: Set the linked cancellation flag only after upload has started. The
+# binding observes it on a later progress callback and tells libcurl to abort.
+# Code 42 proves the intended cancellation path occurred. Completion alone
+# must not release membership: reset remains forbidden until removehandle.
+
+test mime-multi-2.1 {linked cancellation aborts an active MIME upload and permits reuse after removal} \
+                    -constraints http_server -setup {::mime_multi::prepare} -body {
+    set h $::mime_multi::easy
+    set m $::mime_multi::multi
+    ::mime_multi::start_upload
+    set ::mime_multi::cancel 1
+    # CURLE_ABORTED_BY_CALLBACK, not a connection failure or timeout.
+    ::mime_multi::finish $m $h 42
+    set attached [catch {$h reset}]
+    $m removehandle $h
+    list $attached [::mime_multi::reuse $h]
+} -cleanup {::mime_multi::cleanup} -result {1 1}
+
+# 2.2: Tcl rename deletes the command synchronously from inside libcurl's
+# progress callback. The underlying C handles and MIME tree must remain alive
+# until control returns from libcurl, when deferred destruction can run.
+# Check each direction: deleting easy leaves an empty usable multi; deleting
+# multi leaves a reusable easy; deleting both leaves neither command behind.
+
+foreach target {easy multi both} {
+    test mime-multi-2.2-$target "deletion of $target from a MIME progress callback is deferred safely" \
+        -constraints http_server -setup {::mime_multi::prepare} -body {
+        set h $::mime_multi::easy
+        set m $::mime_multi::multi
+        switch $target {
+            easy {set ::mime_multi::action {rename $::mime_multi::easy {}}}
+            multi {set ::mime_multi::action {rename $::mime_multi::multi {}}}
+            both {set ::mime_multi::action {
+                rename $::mime_multi::easy {}
+                rename $::mime_multi::multi {}
+            }}
+        }
+        ::mime_multi::start_upload
+        switch $target {
+            easy {list [llength [info commands $h]] [$m perform]}
+            multi {list [llength [info commands $m]] [::mime_multi::reuse $h]}
+            both {list [llength [info commands $h]] [llength [info commands $m]]}
+        }
+    } -cleanup {::mime_multi::cleanup} -result [expr {$target eq "multi" ? {0 1} : {0 0}}]
+}
+unset target
+
+# 2.3: A 7bit encoder accepts configuration but rejects byte 0x80 when the
+# child body is read during transfer. This tests a MIME producer failure,
+# distinct from user cancellation. Require CURLE_READ_ERROR (26), preserve
+# membership until removal, and verify that the failed nested tree does not
+# survive into the next upload. Remove the setup tree before configuring this
+# replacement because configuration is forbidden while attached to multi.
+
+test mime-multi-2.3 {nested MIME read failure permits removal and a fresh multi upload} \
+    -constraints http_server -setup {::mime_multi::prepare} -body {
+    set h $::mime_multi::easy
+    set m $::mime_multi::multi
+    $m removehandle $h
+    $h configure -noprogress 1 -maxsendspeed 0 -httppost [list name invalid subparts \
+        [list [list buffer [binary format H* 418042] encoder 7bit]]]
+    $m addhandle $h
+    # CURLE_READ_ERROR from the 7bit encoder.
+    ::mime_multi::finish $m $h 26
+    set attached [catch {$h reset}]
+    $m removehandle $h
+    list $attached [::mime_multi::reuse $h]
+} -cleanup {::mime_multi::cleanup} -result {1 1}
+
+# Small, unthrottled requests are used for completion tests. Separate body
+# variables let simultaneous transfers prove that results belong to the right
+# easy handle, regardless of completion order.
+proc ::mime_multi::completion_easy {{bodyVar ::mime_multi::body}} {
+    variable easies
+    set h [curl::init]
+    lappend easies $h
+    $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+        -bodyvar $bodyVar -httpheader {Expect:} -timeout 5 -noprogress 1
+    return $h
+}
+
+# 3.1: Complete a tree containing binary, file-backed, and nested encoded
+# parts. getinfo consumes the completion message, but must not detach the
+# easy handle: destructive operations remain blocked until removehandle.
+# Parse the nested part independently with Tcllib; root file/buffer bytes are
+# compared with the server's hex representation. Reuse then checks that the
+# successfully sent tree has been discarded.
+test mime-multi-3.1 {successful multipart completion retains membership until explicit removal} \
+    -constraints http_server -body {
+    package require mime
+    set h [::mime_multi::completion_easy]
+    set m [::mime_multi::new_multi]
+    set fixture $::mime_multi::fixture
+    set fh [open $fixture rb]
+    try {set fileHex [binary encode hex [read $fh]]} finally {close $fh}
+    set bytes [binary format H* 0001ff80]
+    $h configure -httppost [list name binary buffer $bytes] \
+        -httppost [list name disk file $fixture filename picture.png contenttype image/png] \
+        -httppost [list name group contenttype multipart/mixed subparts \
+            [list [list contenttype multipart/mixed subparts \
+                [list [list buffer $bytes encoder base64 contenttype application/octet-stream]]]]]
+    $m addhandle $h
+    set info [::mime_multi::finish $m $h 0]
+    set guarded {}
+    foreach operation {reset cleanup duphandle {configure -httppost {name forbidden contents no}}} {
+        lappend guarded [catch {$h {*}$operation}]
+    }
+    # CURLMSG_DONE is 1; the sole message leaves zero queued messages.
+    set completion [lrange $info 1 end]
+    set exhausted [$m getinfo]
+    $m removehandle $h
+    set response [::mime_multi::response]
+    set wire "Content-Type: [dict get $response part.3.content-type]\r\n\r\n"
+    append wire [binary decode hex [dict get $response part.3.body-hex]]
+    # All nested body bytes are base64, so string parsing is sufficient here.
+    set token [mime::initialize -string $wire]
+    try {
+        set inner [lindex [mime::getproperty $token parts] 0]
+        set leaf [lindex [mime::getproperty $inner parts] 0]
+        set nestedOK [expr {[mime::getproperty $inner content] eq "multipart/mixed" &&
+            [binary encode hex [mime::getbody $leaf]] eq "0001ff80"}]
+    } finally {mime::finalize $token}
+    list $completion $exhausted $guarded [$h getinfo responsecode] \
+        [dict get $response part.1.body-hex] \
+        [expr {[dict get $response part.2.body-hex] eq $fileHex}] \
+        [dict get $response part.2.filename] $nestedOK \
+        [$m perform] [::mime_multi::reuse $h]
+} -cleanup {::mime_multi::cleanup} -result {{1 0 0} {{} 0 0 0} {1 1 1 1} 200 0001ff80 1 picture.png 1 0 1}
+
+# 3.2: Re-add the SAME easy handle to the SAME multi owner after each removal.
+# Distinct binary bodies make accidental replay visible. Each cycle must
+# produce exactly one fresh completion message and exactly one fresh part,
+# without reset hiding residual MIME data or multi bookkeeping errors.
+test mime-multi-3.2 {successive MIME uploads reuse the same easy and multi handles} \
+    -constraints http_server -body {
+    set h [::mime_multi::completion_easy]
+    set m [::mime_multi::new_multi]
+    set results {}
+    foreach hex {0001ff80 006e657874ff 80746869726400} {
+        $h configure -httppost [list name fresh buffer [binary format H* $hex]]
+        $m addhandle $h
+        set info [::mime_multi::finish $m $h 0]
+        set exhausted [$m getinfo]
+        $m removehandle $h
+        set response [::mime_multi::response]
+        lappend results [expr {[lrange $info 1 end] eq {1 0 0} &&
+            $exhausted eq {{} 0 0 0} && [$h getinfo responsecode] == 200 &&
+            [dict get $response part.1.name] eq "fresh" &&
+            [dict get $response part.1.body-hex] eq $hex &&
+            ![dict exists $response part.2.name]}]
+    }
+    list $results [$m perform]
+} -cleanup {::mime_multi::cleanup} -result {{1 1 1} 0}
+
+# 3.3: Two simultaneous requests carry distinct MIME bodies and independent
+# response variables. A third request fails while reading its nested body.
+# Drain all three messages without assuming completion order, verify their
+# association and queue counts, then remove them individually. Removing one
+# must not release another's membership or clear its response/MIME state.
+test mime-multi-3.3 {multi completion messages distinguish concurrent MIME successes and failure} \
+    -constraints http_server -body {
+    set first [::mime_multi::completion_easy ::mime_multi::firstBody]
+    set second [::mime_multi::completion_easy ::mime_multi::secondBody]
+    set failed [::mime_multi::completion_easy ::mime_multi::failedBody]
+    set m [::mime_multi::new_multi]
+    $first configure -httppost {name first contents alpha}
+    $second configure -httppost {name second contents beta}
+    $failed configure -httppost [list name invalid subparts \
+        [list [list buffer [binary format H* 80] encoder 7bit]]]
+    foreach h [list $first $second $failed] {$m addhandle $h}
+    set deadline [expr {[clock milliseconds] + 6000}]
+    while {[$m perform]} {
+        if {[clock milliseconds] >= $deadline} {error "concurrent MIME uploads did not finish"}
+        after 5
+    }
+    set expected [dict create $first 0 $second 0 $failed 26]
+    set seen {}
+    foreach remaining {2 1 0} {
+        lassign [$m getinfo] h message code queued
+        if {![dict exists $expected $h] || [dict exists $seen $h] ||
+            $message != 1 || $code != [dict get $expected $h] || $queued != $remaining} {
+            error "unexpected completion: $h $message $code $queued"
+        }
+        dict set seen $h 1
+    }
+    set exhausted [$m getinfo]
+    $m removehandle $first
+    set otherAttached [catch {$second reset}]
+    set firstResponse [::mime_multi::response ::mime_multi::firstBody]
+    $m removehandle $second
+    set secondResponse [::mime_multi::response ::mime_multi::secondBody]
+    $m removehandle $failed
+    # Fresh reuse must work even for the request that ended in a read error.
+    $failed configure -bodyvar ::mime_multi::body
+    list [dict size $seen] $exhausted $otherAttached \
+        [dict get $firstResponse form.first] [dict exists $firstResponse form.second] \
+        [dict get $secondResponse form.second] [dict exists $secondResponse form.first] \
+        [$m perform] [::mime_multi::reuse $failed]
+} -cleanup {
+    ::mime_multi::cleanup
+    unset -nocomplain ::mime_multi::firstBody ::mime_multi::secondBody ::mime_multi::failedBody
+} -result {3 {{} 0 0 0} 1 alpha 0 beta 0 0 1}
+
+namespace delete ::mime_multi
+cleanupTests

@@ -153,16 +153,10 @@ a large amount of data.</p>
 </dd>
 <dt><strong>-readproc</strong></dt>
 <dd>
-<p>Sets a Tcl procedure that TclCurl calls whenever it needs to read data to
-send to the peer. The procedure must take one parameter, which contains the
-maximum number of bytes to read. It should return the actual number of
-bytes read, or <code>0</code> if you want to stop the transfer.</p>
-<p>If you stop the current transfer by returning <code>0</code> prematurely, for example
-after indicating that you would upload <em>N</em> bytes but uploading fewer than
-<em>N</em>, the server may appear to hang while waiting for the remaining data.</p>
-<p>When doing TFTP uploads, you must return exactly the amount of data
-requested by the callback. Otherwise, the server may treat it as the final
-packet and end the transfer.</p>
+<p>Sets a Tcl procedure called with the maximum number of bytes to supply
+for an upload. Return the bytes themselves, or an empty byte sequence for
+EOF. This is the untagged easy callback, not the MIME part protocol.
+See <strong>tclcurl-callbacks(n)</strong> for the contract and examples.</p>
 </dd>
 <dt><strong>-infile</strong></dt>
 <dd>
@@ -886,6 +880,12 @@ part contains the text and PNG children. To add another level, include
 or cleanup commands are needed in Tcl.</p>
 <p>See <code>examples&#47;legacy&#47;httpPost.tcl</code> and
 <code>examples&#47;legacy&#47;httpBufferPost.tcl</code> for additional examples.</p>
+<p><strong>Callback-backed bodies</strong></p>
+<p>Use <strong>&#8216;readproc&#8217;</strong> with a nonempty Tcl command-prefix list to supply a
+part&#8217;s body through Tcl code. See <strong>tclcurl-callbacks(n)</strong> for the complete
+<code>size</code>, <code>read</code>, and <code>seek</code> protocol, tagged results, pause&#47;resume, ownership,
+error handling, and examples. This differs from the easy <strong>-readproc</strong>
+option. Pending callback-backed MIME bodies cannot be duplicated.</p>
 <p><strong>Errors</strong></p>
 <p>Configuration raises a Tcl error if the argument is not a valid list of
 option&#47;value pairs, a part option is unknown, a header list is invalid,
@@ -2645,7 +2645,7 @@ connections, the Session ID cache, the DNS cache, the cookies and shares.</p>
 <p>This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with <strong>cleanup</strong>.</p>
-<p>Pending MIME data configured with <strong>-httppost</strong> is copied into an independent
+<p>Pending MIME data configured with <strong>-httppost</strong>, except callback-backed bodies, is copied into an independent
 MIME tree, including nested parts, in-memory body bytes, headers, filenames,
 and encoders. Either handle may be changed, reset, performed, or cleaned up
 without changing the other&#8217;s pending MIME data. Data already cleared by a

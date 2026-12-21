@@ -1,11 +1,15 @@
 2026-12-21 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* doc/tclcurl-callbacks.n.md.in: Add manual page to explain callback supported
+	transfers
 	* generic/multi.c,generic/tclcurl.c: Fundamentally revising handler lifecycle
 	in order to have fine control over internal buffers and state. Add mime data
 	copy to handle duplication, thus effectively implementing deep copy of curl
-	handles
+	handles. Add support for callback based transfers
 	* generic/tclcurl.h: Groping related fields in the curlObjData structure
 	and endow the code with specialized accessor that expose a clear semantics
 	of their transformation
+	* tests/mime_multi.test: testing the multi handles mime messages transfers
+	* tests/mime_callback.test: add tests for the callback based data transfers
 
 2026-12-20 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/curl_mime.c, tests/mime.test: Add subparts part type to handle

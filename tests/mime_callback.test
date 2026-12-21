@@ -1,0 +1,278 @@
+# mime_callback.test -- tagged results from per-part MIME read procedures.
+package require tcltest
+namespace import ::tcltest::*
+source [file join [file dirname [file normalize [info script]]] support.tcl]
+::tclcurl::test::load_package
+namespace eval ::mime_callback {variable calls 0; variable paused 0}
+
+# A prefix argument verifies list-based invocation, rather than script
+# interpolation. The first chunk contains both character '0' and NUL.
+proc ::mime_callback::read {mode operation args} {
+    if {$operation eq "size"} {return unknown}
+    if {$operation eq "seek"} {return cantseek}
+    lassign $args capacity
+    incr ::mime_callback::calls
+    switch $mode {
+        binary {
+            if {$::mime_callback::calls == 1} {return [list data [binary format H* 300080ff]]}
+            return eof
+        }
+        pause {
+            if {!$::mime_callback::paused} {set ::mime_callback::paused 1; return pause}
+            if {$::mime_callback::calls == 2} {return {data resumed}}
+            return eof
+        }
+        error {error {reader failed deliberately}}
+        oversized {return [list data [string repeat x [expr {$capacity + 1}]]]}
+        empty {return {data {}}}
+        malformed {return "\{"}
+        unknown {return {other}}
+        arguments {return {eof extra}}
+        abort {return abort}
+        eof {return eof}
+    }
+}
+proc ::mime_callback::configure {h mode} {
+    set ::mime_callback::calls 0
+    $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+        -httppost [list name stream readproc [list ::mime_callback::read $mode]] \
+        -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5 -noprogress 1
+}
+proc ::mime_callback::field {key} {
+    foreach line [split $::mime_callback::body \n] {
+        if {[string first "$key=" $line] == 0} {
+            return [string range $line [expr {[string length $key]+1}] end]
+        }
+    }
+    error "missing response field $key"
+}
+
+# Data and EOF are separate tags; neither ASCII '0' nor NUL ends a body.
+test mime-callback-1.1 {binary data and explicit EOF} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        ::mime_callback::configure $h binary
+        list [$h perform] [$h getinfo responsecode] \
+            [::mime_callback::field part.1.body-hex] $::mime_callback::calls
+    }
+} -result {0 200 300080ff 2}
+
+test mime-callback-1.2 {explicit EOF permits an empty part} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        ::mime_callback::configure $h eof
+        list [$h perform] [::mime_callback::field part.1.body-length]
+    }
+} -result {0 0}
+
+# Reject malformed results before memcpy. Errors survive easy perform's
+# normal numeric result handling; explicit abort retains libcurl's code 42.
+foreach {mode pattern} {
+    empty {*1 to the requested*}
+    oversized {*1 to the requested*}
+    malformed {*unmatched open brace*}
+    unknown {*must return*}
+    arguments {*must return*}
+    error {reader failed deliberately}
+    abort {42}
+} {
+    test mime-callback-2.1-$mode "readproc handles $mode and leaves the handle reusable" \
+        -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle h {
+            ::mime_callback::configure $h $mode
+            set failed [catch {$h perform} message]
+            set matched [string match $pattern $message]
+            ::mime_callback::configure $h binary
+            list $failed $matched [$h perform] [::mime_callback::field part.1.body-hex]
+        }
+    } -result {1 1 0 300080ff}
+}
+unset mode pattern
+
+# Pause is resumed outside curl_multi_perform, without an event loop nested
+# in the read callback. A deadline makes a lost wakeup fail rather than hang.
+test mime-callback-3.1 {pause and resume in the multi interface} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        set m [curl::multiinit]
+        try {
+            set ::mime_callback::paused 0
+            ::mime_callback::configure $h pause
+            $m addhandle $h
+            set resumed 0
+            set deadline [expr {[clock milliseconds]+6000}]
+            while {[$m perform]} {
+                if {$::mime_callback::paused && !$resumed} {$h resume; set resumed 1}
+                if {[clock milliseconds] > $deadline} {error {paused transfer timed out}}
+                after 5
+            }
+            set info [$m getinfo]
+            $m removehandle $h
+            list $resumed [expr {[lindex $info 0] eq $h}] [lindex $info 2] \
+                [::mime_callback::field form.stream]
+        } finally {$m cleanup}
+    }
+} -result {1 1 0 resumed}
+
+# A prefix is required, and callback state cannot be implicitly cloned.
+# Once replaced by bytes, the effective body is safe to duplicate again.
+test mime-callback-4.1 {configuration ownership and duplication policy} -body {
+    ::tclcurl::test::with_easy_handle h {
+        set invalid [catch {$h configure -httppost {readproc {}}}]
+        $h configure -httppost {subparts {{readproc {::mime_callback::read binary}}}}
+        set rejected [catch {$h duphandle} message]
+        $h reset
+        $h configure -httppost {readproc {::mime_callback::read binary} contents final}
+        set copy [$h duphandle]
+        $copy cleanup
+        $h reset
+        list $invalid $rejected $message
+    }
+} -result {1 1 {Cannot duplicate pending callback-backed MIME data}}
+
+# Nested readers use the same result validation, and multi completion keeps
+# its CURLcode while publishing the Tcl diagnostic through -errorbuffer.
+test mime-callback-3.2 {nested multi callback errors retain their diagnostic} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        set m [curl::multiinit]
+        try {
+            ::mime_callback::configure $h binary
+            $h reset
+            $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -httppost {name group subparts {{readproc {::mime_callback::read error}}}} \
+                -errorbuffer ::mime_callback::error -bodyvar ::mime_callback::body \
+                -httpheader {Expect:} -timeout 5 -noprogress 1
+            $m addhandle $h
+            set deadline [expr {[clock milliseconds]+6000}]
+            while {[$m perform]} {
+                if {[clock milliseconds] > $deadline} {error {multi read timed out}}
+                after 5
+            }
+            set info [$m getinfo]
+            $m removehandle $h
+            list [lindex $info 2] $::mime_callback::error
+        } finally {$m cleanup}
+    }
+} -result {42 {reader failed deliberately}}
+
+# Stateful command-prefix protocol: size is queried during configure; seek
+# rewinds the source when a 307 redirect requires the same POST again.
+proc ::mime_callback::source {mode operation args} {
+    switch $operation {
+        size {
+            switch $mode {
+                unknown {return unknown}
+                negative {return {size -2}}
+                malformed {return {size}}
+                overflow {return {size 999999999999999999999999999999}}
+                size-error {error {size failed deliberately}}
+                short {return {size 10}}
+                long {return {size 1}}
+                default {return {size 4}}
+            }
+        }
+        read {
+            lassign $args capacity
+            set bytes [binary format H* 300080ff]
+            set position $::mime_callback::position
+            if {$position == 4} {return eof}
+            set data [string range $bytes $position end]
+            set ::mime_callback::position 4
+            return [list data $data]
+        }
+        seek {
+            lappend ::mime_callback::seeks $args
+            switch $mode {
+                fail {return fail}
+                cantseek {return cantseek}
+                seek-error {error {seek failed deliberately}}
+                seek-invalid {return {ok extra}}
+            }
+            lassign $args offset origin
+            if {$offset != 0 || $origin ne "set"} {return fail}
+            set ::mime_callback::position 0
+            return ok
+        }
+    }
+}
+
+foreach mode {known unknown} {
+    test mime-callback-5.1-$mode "size discovery supports $mode length" -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle h {
+            set ::mime_callback::position 0
+            $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -httppost [list name stream readproc [list ::mime_callback::source $mode]] \
+                -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
+            set rc [$h perform]
+            list $rc [::mime_callback::field part.1.body-hex] \
+                [expr {[::mime_callback::field content-length] ne {}}]
+        }
+    } -result [list 0 300080ff [expr {$mode eq "known"}]]
+}
+foreach mode {negative malformed overflow size-error} {
+    test mime-callback-5.2-$mode "invalid size discovery ($mode) discards pending MIME data" -body {
+        ::tclcurl::test::with_easy_handle h {
+            $h configure -httppost {name previous contents old}
+            set failed [catch {$h configure -httppost [list readproc [list ::mime_callback::source $mode]]}]
+            # A duplicate would reject a surviving callback-backed tree.
+            set copy [$h duphandle]
+            $copy cleanup
+            list $failed [catch {$h reset}]
+        }
+    } -result {1 0}
+}
+foreach {mode pattern} {short {*EOF before declared*} long {*exceeded declared*}} {
+    test mime-callback-5.3-$mode "reader must honor declared size ($mode)" -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle h {
+            set ::mime_callback::position 0
+            $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -httppost [list readproc [list ::mime_callback::source $mode]] \
+                -httpheader {Expect:} -timeout 5 -bodyvar ::mime_callback::body
+            set failed [catch {$h perform} message]
+            list $failed [string match $pattern $message]
+        }
+    } -result {1 1}
+}
+unset pattern
+foreach mode {known unknown fail cantseek seek-error seek-invalid} {
+    test mime-callback-6.1-$mode "redirect rewind with $mode seek result" -constraints http_server -body {
+        ::tclcurl::test::with_easy_handle h {
+            set ::mime_callback::position 0
+            set ::mime_callback::seeks {}
+            $h configure -url [::tclcurl::test::server::base_url mime-redirect-307] \
+                -followlocation 1 -httppost [list name stream readproc [list ::mime_callback::source $mode]] \
+                -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
+            set failed [catch {$h perform} message]
+            if {$mode in {known unknown}} {
+                list $failed $::mime_callback::seeks [::mime_callback::field part.1.body-hex]
+            } else {
+                set diagnostic 1
+                if {$mode eq "seek-error"} {set diagnostic [expr {$message eq "seek failed deliberately"}]}
+                if {$mode eq "seek-invalid"} {set diagnostic [string match {*MIME seek callback must return*} $message]}
+                list $failed $::mime_callback::seeks $diagnostic
+            }
+        }
+    } -result [expr {$mode in {known unknown} ? {0 {{0 set}} 300080ff} : {1 {{0 set}} 1}}]
+}
+unset mode
+
+proc ::mime_callback::zero {h operation args} {
+    if {$operation eq "size"} {
+        set ::mime_callback::guarded [catch {$h reset} message]
+        if {![string match {handle is busy*} $message]} {error "size callback reset was not guarded"}
+        return {size 0}
+    }
+    if {$operation eq "read"} {return eof}
+    return cantseek
+}
+# Size discovery invokes user code during configure. Reentrant reset must not
+# free the partially constructed tree. A declared zero size sends an empty
+# part, and the handle remains usable after configuration completes.
+test mime-callback-5.4 {zero size and configuration reentry guard} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+            -httppost [list name empty readproc [list ::mime_callback::zero $h]] \
+            -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
+        list $::mime_callback::guarded [$h perform] [::mime_callback::field part.1.body-length]
+    }
+} -result {1 0 0}
+
+namespace delete ::mime_callback
+cleanupTests

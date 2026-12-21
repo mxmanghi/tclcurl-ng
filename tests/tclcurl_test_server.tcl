@@ -184,6 +184,10 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                     set body "method=$method\nreferer=[$request header referer]\n"
                     return [dict create status 200 reason OK headers {} body $body]
                 }
+                /mime-redirect-307 {
+                    return [dict create status 307 reason "Temporary Redirect" \
+                        headers [list "Location: /request-inspect"] body "redirect=/request-inspect\n"]
+                }
                 /postredir-301 {
                     if {$method eq "POST"} {
                         return [dict create \

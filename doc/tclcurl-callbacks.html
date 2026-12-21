@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="date" content="21 December 2026" />
+<title>tclcurl-callbacks</title>
+</head>
+<body>
+<h1 id="name">NAME</h1>
+<p>tclcurl-callbacks - Tcl callbacks for supplying transfer and MIME body data</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code class="language-tcl">curlHandle configure -httppost [list name field readproc commandPrefix]
+{*}$commandPrefix size
+{*}$commandPrefix read capacity
+{*}$commandPrefix seek offset origin
+
+curlHandle configure -readproc procedureName
+curlHandle pause
+curlHandle resume
+</code></pre>
+<h1 id="description">DESCRIPTION</h1>
+<p>TclCurl can obtain outgoing data from Tcl code instead of a fixed buffer or
+file. There are two distinct interfaces:</p>
+<ul>
+<li>The <strong>readproc</strong> attribute inside <strong>-httppost</strong> supplies one MIME part&#8217;s body.
+It uses a command-prefix list and the tagged protocol described below.</li>
+<li>The easy handle&#8217;s <strong>-readproc</strong> option supplies upload data through the
+older, untagged interface described under <strong>EASY READ CALLBACK</strong>.</li>
+</ul>
+<p>Neither callback directly fills a C buffer. Tcl returns the bytes, and the
+binding copies them into libcurl&#8217;s buffer and returns their byte count.
+An ASCII <code>0</code> and a NUL byte each count as one byte, not end of input.</p>
+<h1 id="mime-callback-protocol">MIME CALLBACK PROTOCOL</h1>
+<p>Use <strong>&#8216;readproc&#8217;</strong> followed by a nonempty Tcl command-prefix list as a
+part&#8217;s body source. TclCurl evaluates the prefix at global scope with
+an operation and its arguments appended. This per-part attribute is
+separate from the easy handle&#8217;s <strong>-readproc</strong> option.</p>
+<ul>
+<li><code>prefix size</code> is called during configuration. Return <code>size N</code>, where N
+is a nonnegative integer representable by libcurl&#8217;s <code>curl_off_t</code>, or
+<code>unknown</code>. N counts source bytes before MIME transfer encoding. A zero
+length describes an empty body. Invalid results or Tcl errors fail
+configuration and discard all pending POST data. Do not reset, configure,
+perform, duplicate, or destroy the handle from this callback.</li>
+<li><code>prefix read capacity</code> is called when libcurl needs input. Return one
+of the tagged messages listed below.</li>
+<li><code>prefix seek offset origin</code> moves the input position. Origin is <code>set</code>,
+<code>cur</code>, or <code>end</code>; offset is a signed source-byte offset. Return <code>ok</code> after
+positioning the source, <code>fail</code> to fail the operation, or <code>cantseek</code> if
+seeking is unavailable and libcurl may try a workaround. Rewind is
+<code>seek 0 set</code>. Invalid results and Tcl errors fail seeking with a
+diagnostic. For known-length bodies, successful positions must stay
+between zero and N inclusive.</li>
+</ul>
+<p>The <strong>read</strong> operation must return exactly one of these Tcl lists:</p>
+<ul>
+<li><code>data bytes</code>: a nonempty byte-array payload, no longer than requested.</li>
+<li><code>eof</code>: end of this part, returning zero bytes to libcurl.</li>
+<li><code>abort</code>: abort the transfer with <code>CURLE_ABORTED_BY_CALLBACK</code> (42).</li>
+<li><code>pause</code>: suspend reading; resume with the handle&#8217;s <strong>resume</strong> method.</li>
+</ul>
+<p>For example, <code>return [list data $bytes]</code> sends bytes, whereas <code>return eof</code>
+ends the part. Neither a NUL byte nor the character <code>0</code> is an EOF marker.
+Unknown tags, incorrect argument counts, empty&#47;oversized data, and Tcl
+errors abort reading. Easy <strong>perform</strong> reports the diagnostic; an
+<strong>-errorbuffer</strong> also receives it. Multi transfers retain their numeric
+completion code; retrieving it with multi <strong>getinfo</strong> publishes the
+diagnostic through <strong>-errorbuffer</strong>.</p>
+<p>Unknown-length bodies may use HTTP chunked transfer. For declared lengths,
+early EOF or excess data aborts reading with a diagnostic. Libcurl need
+not request another read after N bytes have been supplied. A known source
+length does not guarantee a known encoded length (for example with
+quoted-printable). Paused easy transfers require an application mechanism
+to resume; the multi interface allows resuming between <strong>perform</strong> calls.</p>
+<p>This operation-based protocol replaces the earlier experimental callback
+invocation that passed only a capacity argument.</p>
+<p>As with other body sources, the last source attribute wins. TclCurl owns
+the retained command prefix, but the application owns any external stream
+or Tcl state used by the command. No Tcl cleanup callback is invoked.
+<strong>duphandle</strong> rejects pending callback-backed MIME bodies, including nested
+ones: external stream state cannot be copied implicitly. External-state
+cloning is not yet supported.</p>
+<h1 id="pausing-and-resuming">PAUSING AND RESUMING</h1>
+<p>Returning <code>pause</code> from a MIME reader consumes no data. Retain the current
+input position and return data from that same position when called again.
+Once input is ready, call:</p>
+<pre><code class="language-tcl">$curlHandle resume
+</code></pre>
+<p><strong>resume</strong> may immediately invoke the callback, so make the data available
+before calling it. With the multi interface, call <strong>resume</strong> between calls
+to the multi handle&#8217;s <strong>perform</strong>, then continue driving transfers.
+A synchronous easy <strong>perform</strong> does not return merely because input paused;
+it requires another application mechanism to arrange resumption. A Tcl timer
+alone does not ensure the event loop runs during synchronous <strong>perform</strong>.</p>
+<h1 id="lifetime-and-errors">LIFETIME AND ERRORS</h1>
+<p>Size discovery invokes Tcl during configuration; reads and seeks invoke Tcl
+while libcurl is processing the transfer. Keep command prefixes, channels,
+and application state usable for the required lifetime. Avoid destructive
+handle operations from callbacks. A callback error must not be used as an
+EOF indication: it fails configuration or aborts the transfer.</p>
+<p>The binding releases its retained prefix when a part is replaced or its MIME
+tree is discarded. The application must close its channels and release its
+own state. Reset, transfer completion, and cleanup do not invoke a Tcl
+resource-cleanup callback.</p>
+<p>For declared lengths, provide exactly the stated number of source bytes.
+Do not confuse a part&#8217;s length with the complete multipart request length,
+which includes headers and boundaries. Data must remain reproducible when
+redirects or authentication require a rewind. A nonseekable producer can
+return <code>cantseek</code>; this does not guarantee that replay will succeed.</p>
+<h1 id="example-a-seekable-file-source">EXAMPLE: A SEEKABLE FILE SOURCE</h1>
+<p>This command prefix uses a binary Tcl channel. Its size operation obtains
+the full length without changing the current position; its seek operation
+maps the protocol origins to Tcl&#8217;s channel origins.</p>
+<pre><code class="language-tcl">proc mimeFileSource {channel operation args} {
+    switch -- $operation {
+        size {
+            set position [tell $channel]
+            seek $channel 0 end
+            set length [tell $channel]
+            seek $channel $position start
+            return [list size $length]
+        }
+        read {
+            lassign $args capacity
+            set bytes [read $channel $capacity]
+            if {[string length $bytes] == 0} {
+                return eof
+            }
+            return [list data $bytes]
+        }
+        seek {
+            lassign $args offset origin
+            set origins [dict create set start cur current end end]
+            if {[catch {seek $channel $offset [dict get $origins $origin]}]} {
+                return fail
+            }
+            return ok
+        }
+        default {error "unknown MIME operation: $operation"}
+    }
+}
+
+proc uploadWithCallback {url path} {
+    set channel [open $path rb]
+    set handle [curl::init]
+    try {
+        $handle configure -url $url -bodyvar response \
+            -httppost [list name attachment filename [file tail $path] \
+                readproc [list mimeFileSource $channel]]
+        $handle perform
+        return $response
+    } finally {
+        $handle cleanup
+        close $channel
+    }
+}
+</code></pre>
+<p>This example assumes a seekable file whose contents remain stable throughout
+the transfer. For nonblocking channels, an empty read need not mean EOF;
+check channel state and arrange pause&#47;resume instead.</p>
+<h1 id="easy-read-callback">EASY READ CALLBACK</h1>
+<p>The easy handle&#8217;s <strong>-readproc</strong> option predates the MIME protocol. TclCurl
+calls the named procedure with one argument: the maximum number of bytes
+requested. Return the bytes themselves, not their length or a tagged list.
+Return an empty byte sequence to indicate EOF; a Tcl error aborts reading.</p>
+<pre><code class="language-tcl">proc uploadReader {capacity} {
+    global uploadChannel
+    return [read $uploadChannel $capacity]
+}
+</code></pre>
+<p>Do not return the integer <code>0</code> to signal EOF: it supplies the character <code>0</code>.
+Never return more bytes than requested. If an upload length was configured,
+ending input early may leave the server waiting for missing bytes. TFTP
+uploads require full requested blocks except for the final block.</p>
+<p>The easy <strong>-readproc</strong> interface does not use the MIME <code>size</code>, <code>read</code>, or
+<code>seek</code> operations and does not interpret <code>{pause}</code> or <code>{abort}</code> as control
+messages. See <strong>TclCurl(n)</strong> for upload configuration and the other callback
+options, including <strong>-writeproc</strong>, <strong>-progressproc</strong>, and <strong>-command</strong>.</p>
+<h1 id="see-also">SEE ALSO</h1>
+<p>TclCurl(n), tclcurl<em>multi(n), curl</em>mime<em>data</em>cb(3), curl<em>easy</em>pause(3)</p>
+</body>
+</html>

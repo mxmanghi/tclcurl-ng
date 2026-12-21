@@ -437,6 +437,11 @@ curlMultiDrive(struct curlMultiObjData* multi) {
     do {
         code = curl_multi_perform(multi->mcurl,&multi->runningTransfers);
     } while (code == CURLM_CALL_MULTI_PERFORM);
+    {
+        struct easyHandleList *entry;
+        for (entry = multi->handleListFirst; entry; entry = entry->next)
+            TclCurl_MimeReportError(entry->data);
+    }
     multi->busy = 0;
     TclCurl_MultiReap(multi);
     return code;
@@ -576,6 +581,21 @@ curlMultiGetInfo(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData) {
         Tcl_ListObjAppendElement(interp,resultPtr,Tcl_NewIntObj(multiInfo->msg));
         Tcl_ListObjAppendElement(interp,resultPtr,Tcl_NewIntObj(multiInfo->data.result));
         Tcl_ListObjAppendElement(interp,resultPtr,Tcl_NewIntObj(msgLeft));
+    }
+    if (multiInfo && multiInfo->data.result != CURLE_OK) {
+        struct easyHandleList *entry;
+        for (entry = curlMultiData->handleListFirst; entry; entry = entry->next) {
+            struct curlObjData *data = entry->data;
+            if (data->curl == multiInfo->easy_handle) {
+                if (data->postData && data->postData->readError && data->errorBuffer) {
+                    /* Publish only after libcurl has returned. Variable traces
+                     * may delete commands, so do not use entry afterwards. */
+                    Tcl_SetVar(interp,data->errorBuffer->varName,
+                               data->errorBuffer->buffer,TCL_GLOBAL_ONLY);
+                }
+                break;
+            }
+        }
     }
     Tcl_SetObjResult(interp,resultPtr); 
 

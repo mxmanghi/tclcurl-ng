@@ -353,3 +353,11 @@ In practice, this means that the absence of a test in one of those areas does
 not necessarily indicate lack of support in TclCurl. It more often means that
 the local test framework has not yet been extended to exercise that behavior
 in a reproducible way.
+
+`tests/mime_callback.test` exercises per-part `readproc` command prefixes:
+binary data and EOF, explicit abort, malformed/empty/oversized results,
+Tcl errors, pause/resume through multi, nested error reporting, and callback
+body replacement/reset/duplication restrictions. It also checks size discovery,
+declared-length mismatches, and seek/rewind results through a 307 redirect.
+Run it with
+`tclsh tests/all.tcl -file mime_callback.test` against the HTTP test server.

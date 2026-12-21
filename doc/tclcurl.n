@@ -177,18 +177,10 @@ a large amount of data.
 File in which the transferred data will be saved.
 .TP 3
 \fB-readproc\fR
-Sets a Tcl procedure that TclCurl calls whenever it needs to read data to
-send to the peer. The procedure must take one parameter, which contains the
-maximum number of bytes to read. It should return the actual number of
-bytes read, or \f(CR0\fR if you want to stop the transfer.
-.IP
-If you stop the current transfer by returning \f(CR0\fR prematurely, for example
-after indicating that you would upload \fIN\fR bytes but uploading fewer than
-\fIN\fR, the server may appear to hang while waiting for the remaining data.
-.IP
-When doing TFTP uploads, you must return exactly the amount of data
-requested by the callback. Otherwise, the server may treat it as the final
-packet and end the transfer.
+Sets a Tcl procedure called with the maximum number of bytes to supply
+for an upload. Return the bytes themselves, or an empty byte sequence for
+EOF. This is the untagged easy callback, not the MIME part protocol.
+See \fBtclcurl-callbacks(n)\fR for the contract and examples.
 .TP 3
 \fB-infile\fR
 File from which the data will be transferred.
@@ -917,6 +909,14 @@ or cleanup commands are needed in Tcl.
 .IP
 See \f(CRexamples/legacy/httpPost.tcl\fR and
 \f(CRexamples/legacy/httpBufferPost.tcl\fR for additional examples.
+.IP
+\fBCallback-backed bodies\fR
+.IP
+Use \fB\(oqreadproc\(cq\fR with a nonempty Tcl command-prefix list to supply a
+part\(cqs body through Tcl code. See \fBtclcurl-callbacks(n)\fR for the complete
+\f(CRsize\fR, \f(CRread\fR, and \f(CRseek\fR protocol, tagged results, pause/resume, ownership,
+error handling, and examples. This differs from the easy \fB-readproc\fR
+option. Pending callback-backed MIME bodies cannot be duplicated.
 .IP
 \fBErrors\fR
 .IP
@@ -2555,7 +2555,7 @@ This procedure will return a new curl handle, a duplicate, using all the
 options previously set in the input curl handle. Both handles can subsequently
 be used independently and they must both be freed with \fBcleanup\fR.
 .PP
-Pending MIME data configured with \fB-httppost\fR is copied into an independent
+Pending MIME data configured with \fB-httppost\fR, except callback-backed bodies, is copied into an independent
 MIME tree, including nested parts, in-memory body bytes, headers, filenames,
 and encoders. Either handle may be changed, reset, performed, or cleaned up
 without changing the other\(cqs pending MIME data. Data already cleared by a
