@@ -1700,6 +1700,16 @@ default with **curlHandle reset**.
     specific host you intended to contact. Use **-sslverifyhost** to control
     host-name verification.
 
+**-verifystatus**
+:   Controls whether libcurl verifies the server certificate's status using
+    the OCSP stapling response supplied during the TLS handshake. Set this
+    option to `1` to require and verify a valid response, or to `0` to disable
+    this check. The default is `0`.
+
+    When enabled, the transfer fails if the server does not provide a usable
+    OCSP response or if the response indicates a problem. This option is
+    supported only by some TLS backends, including OpenSSL and GnuTLS.
+
 **-cainfo**
 :   Pass the name of a file containing one or more CA certificates used to
     verify the peer certificate.
@@ -1825,6 +1835,15 @@ default with **curlHandle reset**.
 
     For NSS-specific cipher-list details, see:
     <http://directory.fedora.redhat.com/docs/mod_nss.html>
+
+**-tls13ciphers**
+:   Pass a colon-separated list of cipher suites to use for TLS 1.3
+    connections. This option is separate from **-sslcipherlist**, which
+    controls cipher selection for TLS versions up to TLS 1.2.
+
+    Cipher suite names and support depend on the TLS backend used by libcurl.
+    This option is supported by OpenSSL, Rustls, mbedTLS, and wolfSSL builds
+    of libcurl. If unset, libcurl uses the backend's default cipher suites.
 
 **-sslsessionidcache**
 :   Set this option to `0` to disable TclCurl's use of SSL session-ID caching,

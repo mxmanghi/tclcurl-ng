@@ -10,6 +10,8 @@
 	of their transformation
 	* tests/mime_multi.test: testing the multi handles mime messages transfers
 	* tests/mime_callback.test: add tests for the callback based data transfers
+	* generic/curl_setopts.[hc]:  Add options -pinnedpublickey -verifystatus and
+	-tls13ciphers
 
 2026-12-20 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/curl_mime.c, tests/mime.test: Add subparts part type to handle
