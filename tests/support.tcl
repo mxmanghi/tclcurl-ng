@@ -10,7 +10,7 @@ namespace eval ::tclcurl::test {
 }
 
 namespace eval ::tclcurl::test::server {
-    variable cached_http_availability
+    variable cached_http_identity
     variable cached_http_url
     variable cached_https_availability
     variable cached_https_url
@@ -327,20 +327,38 @@ proc ::tclcurl::test::server::url_endpoint_available {url} {
     return 1
 }
 
-proc ::tclcurl::test::server::http_server_available {} {
-    variable cached_http_availability
+proc ::tclcurl::test::server::http_server_identity {} {
+    variable cached_http_identity
     variable cached_http_url
 
-    set url [base_url]
-    if {[info exists cached_http_availability] && \
-        [info exists cached_http_url] && \
-         $cached_http_url eq $url} {
-        return $cached_http_availability
+    set url [base_url server-info]
+    if {[info exists cached_http_url] && $cached_http_url eq $url} {
+        return $cached_http_identity
     }
 
+    package require http
     set cached_http_url $url
-    set cached_http_availability [url_endpoint_available $url]
-    return $cached_http_availability
+    set cached_http_identity {}
+    if {[catch {set token [::http::geturl $url -timeout 2000]}]} { return {} }
+    try {
+        if {[::http::status $token] eq "ok" && [::http::ncode $token] == 200} {
+            switch -- [string trim [::http::data $token]] {
+                server=native  { set cached_http_identity native }
+                server=tclwire { set cached_http_identity tclwire }
+            }
+        }
+    } finally {
+        ::http::cleanup $token
+    }
+    return $cached_http_identity
+}
+
+proc ::tclcurl::test::server::http_server_available {} {
+    return [expr {[http_server_identity] ne {}}]
+}
+
+proc ::tclcurl::test::server::tclwire_server_available {} {
+    return [expr {[http_server_identity] eq "tclwire"}]
 }
 
 proc ::tclcurl::test::server::ftp_server_available {} {
@@ -407,6 +425,7 @@ proc ::tclcurl::test::with_easy_handle {varName body} {
                                                [file isdirectory [::tclcurl::test::curl_http_dir]]}]
 ::tcltest::testConstraint curl_server_built [::tclcurl::test::curl_server_built]
 ::tcltest::testConstraint http_server [::tclcurl::test::server::http_server_available]
+::tcltest::testConstraint tclwire_server [::tclcurl::test::server::tclwire_server_available]
 ::tcltest::testConstraint tls_package [::tclcurl::test::tls_package_available]
 ::tcltest::testConstraint https_credentials [::tclcurl::test::https_credentials_available]
 ::tcltest::testConstraint https_server [expr {[::tclcurl::test::tls_package_available] && \

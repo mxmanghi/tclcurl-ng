@@ -14,13 +14,15 @@
 # under the direction and review of Massimo Manghi
 
 package require tcltest
-package require json
 namespace import ::tcltest::*
 
 source [file join [file dirname [file normalize [info script]]] support.tcl]
 source [file join [file dirname [file normalize [info script]]] http_common.tcl]
 
 ::tclcurl::test::load_package
+if {[testConstraint tclwire_server]} {
+    package require json
+}
 
 test auth-1.1 {a protected endpoint returns 401 without credentials} -constraints http_server -body {
     set body {}
@@ -109,7 +111,7 @@ test auth-2.1 {Bearer authentication is rejected for proxies} -body {
     }
 } -result {Bearer authentication is not supported for proxies}
 
-test auth-2.2 {token issuance returns a Bearer token as non-cacheable JSON} -constraints http_server -body {
+test auth-2.2 {token issuance returns a Bearer token as non-cacheable JSON} -constraints tclwire_server -body {
     set body {}
     unset -nocomplain headers
     ::tclcurl::test::with_easy_handle handle {
@@ -125,7 +127,7 @@ test auth-2.2 {token issuance returns a Bearer token as non-cacheable JSON} -con
     }
 } -result {0 200 Bearer 1 application/json no-store no-cache}
 
-test auth-2.3 {configure and setopt authenticate using the issued token} -constraints http_server -body {
+test auth-2.3 {configure and setopt authenticate using the issued token} -constraints tclwire_server -body {
     set body {}
     ::tclcurl::test::with_easy_handle handle {
         $handle configure -url [::tclcurl::test::server::base_url issue_oauth_token] \
@@ -153,7 +155,7 @@ test auth-2.3 {configure and setopt authenticate using the issued token} -constr
     set results
 } -result {{0 200 ok} {0 200 ok}}
 
-test auth-2.4 {missing tokens receive a Bearer challenge} -constraints http_server -body {
+test auth-2.4 {missing tokens receive a Bearer challenge} -constraints tclwire_server -body {
     set body {}
     unset -nocomplain headers
     ::tclcurl::test::with_easy_handle handle {
@@ -167,7 +169,7 @@ test auth-2.4 {missing tokens receive a Bearer challenge} -constraints http_serv
     }
 } -result {0 401 missing {Bearer realm="TclCurl Test"}}
 
-test auth-2.5 {an altered token is rejected and replacing it restores access} -constraints http_server -body {
+test auth-2.5 {an altered token is rejected and replacing it restores access} -constraints tclwire_server -body {
     set body {}
     unset -nocomplain headers
     ::tclcurl::test::with_easy_handle handle {

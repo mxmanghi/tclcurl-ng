@@ -64,6 +64,18 @@ tclsh tests/all.tcl -file http.test
 If one of the configured protocol endpoints is not reachable, the
 corresponding server-backed tests are skipped.
 
+Use `-constraints http_server` for routes shared by both servers. Add new
+routes only to `tests/tclcurl_test_server.tcl` and use
+`-constraints tclwire_server` for tests that depend on them. Combine other
+requirements as needed, for example `-constraints {tclwire_server https_server}`.
+
+The suite checks `GET /server-info` at the configured HTTP base URL.
+The TclWire application returns `server=tclwire` and the reference server
+returns `server=native`. Both constraints share a cached response.
+An HTTP 200 response with either identity enables `http_server`. Only
+`server=tclwire` enables `tclwire_server`. Any other response leaves both
+constraints disabled.
+
 ## Related Manual Pages
 
 The generated HTML manuals for TclCurl are available at:
