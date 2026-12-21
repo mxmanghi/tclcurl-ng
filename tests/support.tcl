@@ -235,6 +235,18 @@ proc ::tclcurl::test::https_credentials_available {} {
     return [expr {[file exists [https_cert_file]] && [file exists [https_key_file]]}]
 }
 
+proc ::tclcurl::test::https_public_key_pin {} {
+    set openssl [auto_execok openssl]
+    if {$openssl eq {} || ![file readable [https_cert_file]]} {
+        error "openssl or HTTPS test certificate is unavailable"
+    }
+    set digest [exec {*}$openssl x509 -in [https_cert_file] -pubkey -noout |
+                     {*}$openssl pkey -pubin -outform DER |
+                     {*}$openssl dgst -sha256 -binary |
+                     {*}$openssl base64 -A]
+    return "sha256//$digest"
+}
+
 proc ::tclcurl::test::set_https_cert_file {path} {
     variable ::tclcurl::test::paths::configured_https_cert_file
     set configured_https_cert_file [file normalize $path]
