@@ -534,6 +534,9 @@ oo::class create ::tclcurl::testserver::http_service {
                 set body "path=$path\n"
                 return [dict create status 404 reason "Not Found" body $body headers {}]
             }
+            /server-info {
+                return [dict create status 200 reason OK body "server=native\n" headers {}]
+            }
             /tclcurl-http-root {
                 set body "tclcurl test server\n"
                 return [dict create status 200 reason OK body $body headers {}]

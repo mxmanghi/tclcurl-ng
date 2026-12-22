@@ -162,6 +162,9 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                     return [dict create \
                         status 404 reason "Not Found" headers {} body "path=$path\n"]
                 }
+                /server-info {
+                    return [dict create status 200 reason OK body "server=tclwire\n" headers {}]
+                }
                 /tclcurl-http-root {
                     return [dict create \
                         status 200 reason OK \
