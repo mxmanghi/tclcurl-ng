@@ -87,18 +87,17 @@ const static char* netrcTable[] = {
 };
 
 CONST static char*   httpVersionTable[] = {
-    "none",     /* CURL_HTTP_VERSION_NONE */
-    "1.0",      /* CURL_HTTP_VERSION_1_0  */
-    "1.1",      /* CURL_HTTP_VERSION_1_1  */
-    "2.0",      /* CURL_HTTP_VERSION_2_0  */
-    "2TLS",     /* CURL_HTTP_VERSION_2TLS */
-    "2_PRIOR_KNOWLEDGE",  /* CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE */
+    "none",                 /* CURL_HTTP_VERSION_NONE */
+    "1.0",                  /* CURL_HTTP_VERSION_1_0  */
+    "1.1",                  /* CURL_HTTP_VERSION_1_1  */
+    "2.0",                  /* CURL_HTTP_VERSION_2_0  */
+    "2TLS",                 /* CURL_HTTP_VERSION_2TLS */
+    "2_PRIOR_KNOWLEDGE",    /* CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE */
     (char *)NULL
 };
 
 const static char* timeCond[] = {
-    "ifmodsince", "ifunmodsince",
-    (char *)NULL
+    "ifmodsince", "ifunmodsince", (char *)NULL
 };
 
 /*
@@ -339,14 +338,18 @@ SetoptBlob(Tcl_Interp* interp,CURL* curlHandle,
     struct curl_blob   optionBlob;
     Tcl_Size           len;
 
+    CURLcode curlcode;
+
     optionBlob.data = Tcl_GetByteArrayFromObj(tclObj,&len);
-    if (optionBlob.data) {
-        optionBlob.len = len;
-        optionBlob.flags = CURL_BLOB_COPY;
-        if (curl_easy_setopt(curlHandle,opt,&optionBlob)) {
-            curlErrorSetOpt(interp,configTable,configOptionIndex,"...");
-            return 1;
-        }
+    if (!TclCurl_TclSize2SizeT(len,&optionBlob.len)) {
+        curlErrorSetOpt(interp,configTable,configOptionIndex,"inconsistent blob size");
+        return 1;
+    }
+    optionBlob.flags = CURL_BLOB_COPY;
+    curlcode = curl_easy_setopt(curlHandle,opt,&optionBlob);
+    if (curlcode != CURLE_OK) {
+        curlErrorSetOpt(interp,configTable,configOptionIndex,curl_easy_strerror(curlcode));
+        return 1;
     }
     return 0;
 }
@@ -431,6 +434,7 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleMute)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleErrorBuffer)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleList)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleSslVersion)
+static int TCLCURL_OPT_HANDLER(TclCurl_HandleSslOptions)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleWriteHeader)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleTimeCondition)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleStderrFile)
@@ -462,7 +466,7 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleChunkBgnVar)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleChunkEndProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleFnmatchProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleGssApiDelegation)
-static int TCLCURL_OPT_HANDLER(TclCurl_HandleCainfoBlob)
+static int TCLCURL_OPT_HANDLER(TclCurl_HandleSetoptBlob)
        int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpPost)
 
 #ifdef CURL_PRE_8_22_0_DEPR
@@ -1465,6 +1469,51 @@ TclCurl_HandleProtocolMask (TclCurlOptsArgs* args)
 }
 
 static int
+TclCurl_HandleSslOptions(TclCurlOptsArgs* args)
+{
+    static const char* const sslOptions[] = {
+        "allow_beast", "no_revoke", "no_partialchain",
+        "revoke_best_effort", "native_ca", "auto_client_cert",
+#if HAVE_DECL_CURLSSLOPT_EARLYDATA
+        "earlydata",
+#endif
+        NULL
+    };
+    static const long sslOptionValues[] = {
+        CURLSSLOPT_ALLOW_BEAST, CURLSSLOPT_NO_REVOKE,
+        CURLSSLOPT_NO_PARTIALCHAIN, CURLSSLOPT_REVOKE_BEST_EFFORT,
+        CURLSSLOPT_NATIVE_CA, CURLSSLOPT_AUTO_CLIENT_CERT,
+#if HAVE_DECL_CURLSSLOPT_EARLYDATA
+        CURLSSLOPT_EARLYDATA,
+#endif
+    };
+    Tcl_Obj** elements;
+    Tcl_Size elementCount;
+    long optionMask = 0;
+    CURLcode curlcode;
+
+    if (Tcl_ListObjGetElements(args->interp,args->objv,&elementCount,&elements) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    for (Tcl_Size i = 0; i < elementCount; i++) {
+        int optionIndex;
+        if (Tcl_GetIndexFromObj(args->interp,elements[i],sslOptions,
+                                "SSL option",TCL_EXACT,&optionIndex) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        optionMask |= sslOptionValues[optionIndex];
+    }
+
+    curlcode = curl_easy_setopt(args->curlData->curl,CURLOPT_SSL_OPTIONS,optionMask);
+    if (curlcode != CURLE_OK) {
+        curlErrorSetOpt(args->interp,configTable,args->curlOptsIndex,
+                        curl_easy_strerror(curlcode));
+        return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+static int
 TclCurl_HandleFtpSslCcc(TclCurlOptsArgs* args)
 {
     CURL* curlHandle = args->curlData->curl;
@@ -1637,14 +1686,11 @@ TclCurl_HandleGssApiDelegation(TclCurlOptsArgs* args)
 }
 
 static int
-TclCurl_HandleCainfoBlob(TclCurlOptsArgs* args)
+TclCurl_HandleSetoptBlob(TclCurlOptsArgs* args)
 {
-#if CURL_AT_LEAST_VERSION(7, 77, 0)
-    if (SetoptBlob(args->interp,args->curlData->curl,CURLOPT_CAINFO_BLOB,args->curlOptsIndex,args->objv)) {
+    if (SetoptBlob(args->interp,args->curlData->curl,args->def->curlOpt,
+                   args->curlOptsIndex,args->objv)) {
         return TCL_ERROR;
     }
     return TCL_OK;
-#else
-    return TCL_ERROR;
-#endif
 }

@@ -1,5 +1,10 @@
 2026-12-23 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/curl_setopts.[hc]: Add TclCurl_HandleSetoptsBlob to handle various
+	SSL options such as -cainfoblob, -sslcertblob, -sslkeyblob that return or
+	accept certificates or keys as data instead of file names
 	* tests/https.test: add test for option -pinnedpublickey
+	* configure.ac: add test for libcurl minimum supported version (7.85.0)
+	Add substitution of CURRENT_DATE that can be handy
 
 2026-12-21 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* doc/tclcurl-callbacks.n.md.in: Add manual page to explain callback supported
