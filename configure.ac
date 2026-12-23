@@ -166,6 +166,8 @@ AC_ARG_WITH(curlinclude,
      curlinclude=$curlprefix/include
  ])
 
+saved_CPPFLAGS=$CPPFLAGS
+CPPFLAGS="-I$curlinclude $CPPFLAGS"
 AC_CHECK_HEADER(curl/curl.h,headercurl=yes, headercurl=no)
 if test "x$headercurl" = xno ; then
     AC_MSG_CHECKING([checking for headers at $curlinclude])
@@ -175,6 +177,9 @@ if test "x$headercurl" = xno ; then
     AC_MSG_RESULT([found])
 fi
 
+AC_CHECK_DECLS([CURLSSLOPT_EARLYDATA], [], [], [[#include <curl/curl.h>]])
+CPPFLAGS=$saved_CPPFLAGS
+
 AC_ARG_WITH(libcurl,
  [  --with-libcurl          directory containing libcurl],[
     TEA_ADD_LIBS([-L$withval])
@@ -183,11 +188,9 @@ AC_ARG_WITH(libcurl,
     TEA_ADD_LIBS([-L$curlprefix/lib])
  ])
 
-AC_MSG_CHECKING([if libcurl version is recent enough])
-CURL_VERSION=`$curlpath/curl-config --checkfor 7.21.7`
-if test "${CURL_VERSION}" != "" ; then
-    echo ${CURL_VERSION}
-    AC_MSG_ERROR([libcurl version too old, please upgrade])
+AC_MSG_CHECKING([for libcurl 7.85.0 or later])
+if ! "$curlpath/curl-config" --checkfor 7.85.0; then
+    AC_MSG_ERROR([TclCurl requires libcurl 7.85.0 or later])
 fi
 AC_MSG_RESULT(yes)
 
@@ -413,6 +416,11 @@ AH_BOTTOM([#ifdef MODULE_SCOPE
 ])
 
 CURL_ENABLE_DEPRECATED_CODE
+
+# Generate current date to replace the macro symbol CURRENT_DATE in files
+
+CURRENT_DATE=$(LC_ALL=C date '%d %b %Y')
+AC_SUBST([CURRENT_DATE])
 
 #--------------------------------------------------------------------
 # Finally, substitute all of the various values into the Makefile.
