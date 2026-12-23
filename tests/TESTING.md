@@ -25,23 +25,12 @@ the TclCurl suite is implemented as a concrete TclWire application in
 
 To run the server-backed suite from a normal working tree, use this sequence:
 
-1. Start the local test servers in one terminal:
+1. Prepare the [HTTPS credentials](#running-secure-protocol-tests) and start
+   the local test servers from the TclWire checkout. Replace
+   `/path/to/tclcurl-ng` with the path to your TclCurl checkout.
 
 ```sh
-tcl/tclwire.tcl --config tests/tclwire.toml \
-  --logfile /tmp/tclwire.log \
-  --dump-multipart-requests \
-  --noftp-user-check \
-  --certfile /tmp/certs/server.crt \
-  --keyfile /tmp/certs/server.key
-```
-
-Run that command from a TclWire checkout, or adjust the `tcl/tclwire.tcl` path
-to the location of your TclWire runtime.  For example, if the TclCurl
-configuration lives in `~/Dropbox/tclcurl/tclwire.toml`:
-
-```sh
-tcl/tclwire.tcl --config ~/Dropbox/tclcurl/tclwire.toml \
+tcl/tclwire.tcl --config /path/to/tclcurl-ng/tests/tclwire.toml \
   --logfile /tmp/tclwire.log \
   --dump-multipart-requests \
   --noftp-user-check \
@@ -52,7 +41,7 @@ tcl/tclwire.tcl --config ~/Dropbox/tclcurl/tclwire.toml \
 2. Run the suite in a second terminal from the repository root:
 
 ```sh
-tclsh tests/all.tcl
+tclsh tests/all.tcl --certfile /tmp/certs/server.crt --keyfile /tmp/certs/server.key
 ```
 
 3. To run only one test file, add `-file`:
@@ -181,23 +170,30 @@ The Tcl test support layer uses protocol-specific base URLs. You can override th
 - `TCLCURL_TEST_PROXY_BASE_URL`: base URL for the running Tcl HTTP proxy test server, default `http://127.0.0.1:8992/`
 - `TCLCURL_TEST_DOC_ROOT`: shared document root used by the Tcl test servers, default `/tmp/tclcurl`
 - `TCLCURL_TEST_FTP_ROOT`: root directory used by the Tcl FTP test server, default `TCLCURL_TEST_DOC_ROOT`
-- `TCLCURL_TEST_HTTPS_CERT_FILE`: path to the certificate file used by the Tcl HTTPS test server, default `/tmp/certs/server.crt`
-- `TCLCURL_TEST_HTTPS_KEY_FILE`: path to the private key file used by the Tcl HTTPS test server, default `/tmp/certs/server.key`
+- `TCLCURL_TEST_HTTPS_CERT_FILE`: path to the certificate file used by the Tcl HTTPS test server, default `tests/certs/server.crt`
+- `TCLCURL_TEST_HTTPS_KEY_FILE`: path to the private key file used by the Tcl HTTPS test server, default `tests/certs/server.key`
 - `TCLCURL_TEST_HTTP_SERVER_SCRIPT`: path to the reference Tcl test server framework script,
   used when no `-httpserver` CLI override is given; default `testservers/testserver.tcl`
 
 ## Running secure protocol tests
 
-In order to test HTTPS or FTPS, create a temporary self-signed certificate and
-private key.  The examples below use `/tmp/certs`.
+The HTTPS tests require the Tcl `tls` package, a reachable HTTPS server,
+and both credential files. The suite skips these tests when any of those
+requirements is missing. By default it checks `tests/certs/server.crt` and
+`tests/certs/server.key` in the TclCurl checkout.
 
-If you want to keep the credentials elsewhere, either:
+TclWire and the test runner read their settings independently. Pass the same
+`--certfile` and `--keyfile` paths to both commands. For the test runner you
+can also set `TCLCURL_TEST_HTTPS_CERT_FILE` and `TCLCURL_TEST_HTTPS_KEY_FILE`
+before running `make test`. Command-line paths take precedence.
 
-- start TclWire with `--certfile /tmp/certs/server.crt --keyfile /tmp/certs/server.key`
-- or run `tests/all.tcl --certfile /tmp/certs/server.crt --keyfile /tmp/certs/server.key`
-- or export `TCLCURL_TEST_HTTPS_CERT_FILE` and `TCLCURL_TEST_HTTPS_KEY_FILE`
+The matching-pin test (`https-1.4`) requires the `openssl` command on
+`PATH`. It derives the pin from the configured server certificate.
+The private key is not used to compute the pin.
 
-```
+To create the self-signed certificate and key used in the examples, run
+
+```sh
 mkdir -p /tmp/certs
 
 openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
@@ -304,32 +300,6 @@ checks require the HTTP test server and can be run with:
 
 ```bash
 tclsh tests/all.tcl -file mime_multi.test
-```
-
-## HTTPS setup
-
-The HTTPS service requires:
-
-- the Tcl `tls` package
-- a local certificate and private key
-
-You can override those paths:
-
-- for direct TclWire runs, with `--certfile /tmp/certs/server.crt --keyfile /tmp/certs/server.key`
-- for the test suite, with `TCLCURL_TEST_HTTPS_CERT_FILE` and `TCLCURL_TEST_HTTPS_KEY_FILE`
-
-These files are intentionally not required to live in the repository. When they are missing, HTTPS-backed tests are skipped.
-
-One simple way to generate them locally is:
-
-```bash
-mkdir -p /tmp/certs
-
-openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
-  -keyout /tmp/certs/server.key \
-  -out /tmp/certs/server.crt \
-  -subj "/CN=localhost" \
-  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 ```
 
 ## Areas of Active Coverage Growth

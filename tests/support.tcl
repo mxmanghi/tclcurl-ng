@@ -240,9 +240,9 @@ proc ::tclcurl::test::https_public_key_pin {} {
     if {$openssl eq {} || ![file readable [https_cert_file]]} {
         error "openssl or HTTPS test certificate is unavailable"
     }
-    set digest [exec {*}$openssl x509 -in [https_cert_file] -pubkey -noout |
-                     {*}$openssl pkey -pubin -outform DER |
-                     {*}$openssl dgst -sha256 -binary |
+    set digest [exec {*}$openssl x509 -in [https_cert_file] -pubkey -noout | \
+                     {*}$openssl pkey -pubin -outform DER | \
+                     {*}$openssl dgst -sha256 -binary | \
                      {*}$openssl base64 -A]
     return "sha256//$digest"
 }

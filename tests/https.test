@@ -82,7 +82,9 @@ test https-1.3 {HTTPS certificate validation fails without a trusted CA} -constr
     }
 } -result {1 1}
 
-test https-1.4 {-pinnedpublickey accepts the configured server public key} -constraints https_server -body {
+testConstraint openssl [expr {[auto_execok openssl] ne {}}]
+
+test https-1.4 {-pinnedpublickey accepts the configured server public key} -constraints {https_server openssl} -body {
     set body {}
     set pin [::tclcurl::test::https_public_key_pin]
     ::tclcurl::test::with_easy_handle handle {
@@ -98,16 +100,14 @@ test https-1.4 {-pinnedpublickey accepts the configured server public key} -cons
 } -result {0 200 1}
 
 test https-1.5 {-pinnedpublickey rejects a different server public key} -constraints https_server -body {
-    set errbuf {}
     ::tclcurl::test::with_easy_handle handle {
         $handle configure -url [::tclcurl::test::server::https_base_url tclcurl-http-root] \
                           -cainfo [::tclcurl::test::https_cert_file] \
                           -pinnedpublickey sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
-                          -errorbuffer errbuf \
                           -noprogress 1
-        list [catch {$handle perform}] \
-             [expr {[string match -nocase *pinned* $errbuf]}]
+        # CURLE_SSL_PINNEDPUBKEYNOTMATCH
+        list [catch {$handle perform} result] $result
     }
-} -result {1 1}
+} -result {1 90}
 
 cleanupTests

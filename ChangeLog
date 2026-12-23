@@ -1,3 +1,6 @@
+2026-12-23 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* tests/https.test: add test for option -pinnedpublickey
+
 2026-12-21 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* doc/tclcurl-callbacks.n.md.in: Add manual page to explain callback supported
 	transfers
