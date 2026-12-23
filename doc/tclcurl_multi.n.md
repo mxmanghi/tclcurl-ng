@@ -1,7 +1,7 @@
 ---
 title: TclCurl Multi Interface
 section: n
-date: 19-05-2026
+date: 21 Dec 2026
 source: TclCurl 8.1.0
 volume: TclCurl Easy Interface
 ---

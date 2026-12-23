@@ -377,6 +377,8 @@ VPATH = $(srcdir):$(srcdir)/generic:$(srcdir)/unix:$(srcdir)/win:$(srcdir)/macos
 .c.@OBJEXT@:
 	$(COMPILE) -c `@CYGPATH@ $<` -o $@
 
+curl_setopts.@OBJEXT@: config.h
+
 tclsample.@OBJEXT@:	sampleUuid.h
 
 $(srcdir)/manifest.uuid:

@@ -21,6 +21,10 @@
 /* Defined when compiler supports casting to union type. */
 #undef HAVE_CAST_TO_UNION
 
+/* Define to 1 if you have the declaration of 'CURLSSLOPT_EARLYDATA', and to 0
+   if you don't. */
+#undef HAVE_DECL_CURLSSLOPT_EARLYDATA
+
 /* Is 'DIR64' in <sys/types.h>? */
 #undef HAVE_DIR64
 

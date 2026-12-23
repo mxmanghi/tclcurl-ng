@@ -26,8 +26,8 @@ For more information about libcurl's capabilities, see <https://curl.se/>.
 
 ## Building on Linux and other Unix-like systems
 
-The required build dependencies are a C compiler, Tcl development files, and
-libcurl development files (including `curl-config`). The generated manual and
+Building TclCurl requires a C compiler, Tcl development files, and the development
+files for libcurl 7.85.0 or later (including `curl-config`). The generated manual and
 HTML files are included in the repository; `lowdown` or `pandoc` is needed only
 to regenerate them.
 
@@ -40,6 +40,10 @@ make
 make test
 make install
 ```
+
+To run the server-backed tests, download [TclWire](https://github.com/mxmanghi/tclwire)
+and follow the [test suite setup instructions](tests/TESTING.md) before running
+`make test`.
 
 The configure script normally derives the installation prefix and build
 settings from Tcl's `tclConfig.sh`. Use `--prefix` to select a different
@@ -83,7 +87,7 @@ The supported Windows build uses Microsoft Visual C++ and `nmake`, rather than
 the historical MinGW/self-extracting-package process. It requires:
 
 - a Tcl installation containing Tcl's `nmake` support files;
-- a static libcurl installation with headers and libraries;
+- a static installation of libcurl 7.85.0 or later with headers and libraries;
 - the headers and libraries for libcurl's dependencies, currently including
   zlib.
 

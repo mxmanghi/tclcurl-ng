@@ -1,7 +1,7 @@
 ---
 title: TclCurl
 section: n
-date: 15 May 2026
+date: 22 Dec 2026
 source: TclCurl 8.1.0
 volume: TclCurl Easy Interface
 ---
@@ -42,6 +42,8 @@ The TclCurl extension gives Tcl programmers access to the libcurl library
 written by **Daniel Stenberg**. With TclCurl, you can download from URLs,
 upload to them, and perform many other network transfer operations. For more
 information, see <http://curl.haxx.se>.
+
+TclCurl requires libcurl 7.85.0 or later.
 
 # curl::init
 
@@ -1572,22 +1574,20 @@ default with **curlHandle reset**.
 :   Pass a string containing the file name of the certificate to use. The
     default format is `PEM`, and it can be changed with **-sslcerttype**.
 
-    When libcurl is built against NSS, this value is the nickname of the
-    certificate to use for authentication. To use a file in the current
-    directory in that case, prefix it with `./` to avoid confusion with a
-    nickname.
+    With the NSS backend, this value can be the certificate nickname in
+    the NSS database. Prefix a local file name with `./` to distinguish it
+    from a nickname.
 
 **-sslcerttype**
-:   Pass a string specifying the format of the certificate given with
-    **-sslcert**.
+:   Specify the client certificate format for **-sslcert** or **-sslcertblob**.
+    The default is `PEM`. Support for formats such as `DER` and `P12` depends
+    on the TLS backend and whether the certificate comes from a file or memory.
 
-    Accepted values are:
-
-    `PEM`
-    :   PEM format.
-
-    `DER`
-    :   DER format.
+**-sslcertblob**
+:   Pass a Tcl byte array containing the client certificate instead of a
+    certificate file. Set **-sslcerttype** to identify its format. Supported
+    formats depend on the TLS backend used by libcurl. Libcurl copies the
+    bytes during configuration.
 
 **-sslkey**
 :   Pass a string containing the file name of the private key to use. The
@@ -1595,7 +1595,7 @@ default with **curlHandle reset**.
 
 **-sslkeytype**
 :   Pass a string specifying the format of the private key given with
-    **-sslkey**.
+    **-sslkey** or **-sslkeyblob**. Format support depends on the TLS backend.
 
     Accepted values are:
 
@@ -1609,12 +1609,42 @@ default with **curlHandle reset**.
     :   Uses a crypto engine. In this case **-sslkey** is interpreted as an
         identifier passed to the engine, and **-sslengine** must also be set.
 
+**-sslkeyblob**
+:   Pass a Tcl byte array containing the client private key instead of a
+    private-key file. Set **-sslkeytype** to identify its format. Supported
+    formats and TLS backends depend on the libcurl build. If the key is
+    encrypted, set **-keypasswd**.
+
+    Libcurl copies the key bytes during configuration. This example reads
+    a matching PEM certificate and key in binary mode and configures an
+    existing easy handle for client authentication.
+
+    ```tcl
+    set certificateFile [open client.crt rb]
+    try {
+        set certificatePem [read $certificateFile]
+    } finally {
+        close $certificateFile
+    }
+    set privateKeyFile [open client.key rb]
+    try {
+        set privateKeyPem [read $privateKeyFile]
+    } finally {
+        close $privateKeyFile
+    }
+
+    $handle configure -sslcerttype PEM \
+                      -sslcertblob $certificatePem \
+                      -sslkeytype PEM \
+                      -sslkeyblob $privateKeyPem
+    ```
+
     **NOTE:** The `DER` private-key format may not work with some OpenSSL
     versions because of upstream limitations.
 
 **-keypasswd**
 :   Pass a string containing the passphrase required to use the private key
-    specified with **-sslkey** or **-sshprivatekeyfile**.
+    specified with **-sslkey**, **-sslkeyblob**, or **-sshprivatekeyfile**.
 
     A passphrase is not needed to load a certificate itself, but it may be
     needed to load the corresponding private key.
@@ -1700,6 +1730,61 @@ default with **curlHandle reset**.
     specific host you intended to contact. Use **-sslverifyhost** to control
     host-name verification.
 
+**-verifystatus**
+:   Controls whether libcurl verifies the server certificate's status using
+    the OCSP stapling response supplied during the TLS handshake. Set this
+    option to `1` to require and verify a valid response, or to `0` to disable
+    this check. The default is `0`.
+
+    When enabled, the transfer fails if the server does not provide a usable
+    OCSP response or if the response indicates a problem. This option is
+    supported only by some TLS backends, including OpenSSL and GnuTLS.
+
+**-pinnedpublickey**
+:   Supply a PEM or DER public-key file, or a string containing one or more
+    pins separated by semicolons. Each pin consists of `sha256//` followed
+    by the base64-encoded SHA-256 digest of the DER-encoded SubjectPublicKeyInfo
+    from the server certificate.
+
+    A mismatch causes **perform** to fail with
+    `CURLE_SSL_PINNEDPUBKEYNOTMATCH` (90). Keep **-sslverifypeer** and
+    **-sslverifyhost** enabled so that libcurl also verifies the certificate
+    chain and host name. Pinning support and the handling of redirects to
+    other origins depend on the libcurl version and TLS backend.
+
+**-ssloptions**
+:   Pass a Tcl list of flags, for example `-ssloptions {native_ca no_partialchain}`.
+    Each call replaces the previous set. Use `-ssloptions {}` to clear it.
+    Names must match exactly. An unknown name leaves the previous set intact.
+
+    `allow_beast`
+    :   Permit the BEAST-vulnerable SSL behavior for compatibility with old
+        servers. This weakens security and should be used only when required.
+
+    `no_revoke`
+    :   Disable certificate revocation checks on Schannel. This takes
+        precedence over `revoke_best_effort`.
+
+    `no_partialchain`
+    :   Reject certificate chains that end at an intermediate certificate.
+
+    `revoke_best_effort`
+    :   On Schannel, tolerate missing or unreachable revocation distribution
+        points. A known revoked certificate still fails verification.
+
+    `native_ca`
+    :   Use the operating system's native CA store where supported.
+
+    `auto_client_cert`
+    :   Allow Schannel to select a client certificate automatically.
+
+    `earlydata`
+    :   Allow TLS 1.3 early data for requests that can safely be replayed.
+        This flag requires a build configured with headers that define
+        `CURLSSLOPT_EARLYDATA` (introduced in libcurl 8.11.0).
+
+    The available behavior depends on the libcurl version and TLS backend.
+
 **-cainfo**
 :   Pass the name of a file containing one or more CA certificates used to
     verify the peer certificate.
@@ -1713,6 +1798,12 @@ default with **curlHandle reset**.
 
     When libcurl is built against NSS, this value refers to the directory
     containing the NSS certificate database.
+
+**-cainfoblob**
+:   Pass a Tcl byte array containing one or more PEM CA certificates for
+    verifying the server. Libcurl copies the bytes during configuration.
+    Where supported, this option overrides **-cainfo**. Use **-sslcertblob**
+    to supply the client's own certificate.
 
 **-issuercert**
 :   Pass the name of a file containing a CA certificate in PEM format. If this
@@ -1806,25 +1897,20 @@ default with **curlHandle reset**.
     build. See `README.md` for instructions on how to re-enable it.*
 
 **-sslcipherlist**
-:   Pass a string containing the cipher list to use for the SSL or TLS
-    connection. The list consists of one or more cipher strings separated
-    normally by colons, although commas or spaces are also accepted. The
-    characters `!`, `-`, and `+` may also be used as operators.
+:   Select ciphers for TLS 1.2 and earlier. The syntax depends on the TLS
+    backend. OpenSSL accepts a colon-separated cipher list, GnuTLS uses a
+    priority string, and Schannel selects algorithms. See
+    <https://curl.se/docs/ssl-ciphers.html> for backend-specific details.
+    For TLS 1.3, see **-tls13ciphers**.
 
-    With OpenSSL and GnuTLS, valid examples include `RC4-SHA`, `SHA1+DES`,
-    `TLSv1`, and `DEFAULT`. The default list is usually defined by the SSL
-    backend at build time.
+**-tls13ciphers**
+:   Pass a colon-separated list of cipher suites to use for TLS 1.3
+    connections. This option is separate from **-sslcipherlist**, which
+    controls cipher selection for TLS versions up to TLS 1.2.
 
-    With NSS, valid examples include `rsa_rc4_128_md5` and
-    `rsa_aes_128_sha`. NSS does not support incremental add or remove
-    semantics for ciphers. If this option is used, all known ciphers are
-    disabled and only the ciphers listed here are enabled.
-
-    For details about cipher-list syntax, see:
-    <http://www.openssl.org/docs/apps/ciphers.html>
-
-    For NSS-specific cipher-list details, see:
-    <http://directory.fedora.redhat.com/docs/mod_nss.html>
+    Cipher suite names and support depend on the TLS backend used by libcurl.
+    Setting this option alone does not require TLS 1.3. To require TLS 1.3
+    or later, also set **-sslversion** to `tlsv1_3`.
 
 **-sslsessionidcache**
 :   Set this option to `0` to disable TclCurl's use of SSL session-ID caching,
@@ -2718,8 +2804,9 @@ argument.
 The examples in this section assume you are running from the root of the
 TclCurl source tree.
 
-The local HTTP test server used in the examples is a TclWire application.  The
-application is implemented in `tests/tclcurl_test_server.tcl` and loaded by the
+The local HTTP test server used by the test suite and these examples requires
+TclWire, a separate project available from <https://github.com/mxmanghi/tclwire>.
+TclCurl supplies the application in `tests/tclcurl_test_server.tcl` and the
 TclWire configuration in `tests/tclwire.toml`.
 
 From a TclWire checkout, start it with:
@@ -2745,8 +2832,9 @@ tcl/tclwire.tcl --config ~/Dropbox/tclcurl/tclwire.toml \
 ```
 
 By default, the supplied configuration starts HTTP on `http://127.0.0.1:8990/`.
-The `/tmp/certs` paths above are suitable for temporary self-signed
-certificates used by HTTPS and FTPS tests.
+The `/tmp/certs` paths above are examples. Pass the same `--certfile` and
+`--keyfile` paths to `tclsh tests/all.tcl` when running the HTTPS tests.
+See `tests/TESTING.md` for certificate setup.
 
 The path `http://127.0.0.1:8990/tclcurl-man` returns the HTML version of this
 manual page from `doc/tclcurl.html`, which makes it a convenient target for a
