@@ -32,43 +32,27 @@ const static char* multiConfigTable[TCLCURL_MULTI_CONFIG_COUNT + 1] = {
 #include <sys/time.h>
 #endif
 
-typedef int (*TclCurlMultiCommandProc)(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
+#define TCLCURL_MULTI_ARGS (Tcl_Interp* interp, \
+        struct curlMultiObjData* curlMultiData, int objc, \
+        Tcl_Obj* const objv[])
+
+typedef int (*TclCurlMultiCommandProc) TCLCURL_MULTI_ARGS;
 
 typedef int (*TclCurlMultiConfigProc)(Tcl_Interp* interp,
-        CURLM* curlMultiHandle, CURLMoption opt, int tableIndex,
-        Tcl_Obj* tclObj);
+                CURLM* curlMultiHandle, CURLMoption opt, int tableIndex,
+                Tcl_Obj* tclObj);
 
 struct TclCurlMultiConfigDispatch {
     CURLMoption             option;
     TclCurlMultiConfigProc  proc;
 };
 
-static int TclCurl_MultiDispatchAddHandle(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchRemoveHandle(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchPerform(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchCleanup(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchGetInfo(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchActive(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchAuto(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
-static int TclCurl_MultiDispatchConfigure(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]);
+#define TCLCURL_MULTI_DISPATCH(f) static int TclCurl_MultiDispatch ## f TCLCURL_MULTI_ARGS
+
+#define TCLCURL_MULTI_COMMAND_DECLARE(name, label, proc) \
+    static int proc TCLCURL_MULTI_ARGS;
+TCLCURL_MULTI_COMMAND_LIST(TCLCURL_MULTI_COMMAND_DECLARE)
+#undef TCLCURL_MULTI_COMMAND_DECLARE
 
 static const TclCurlMultiCommandProc multiCommandDispatch[TCLCURL_MULTI_CMD_COUNT] = {
 #define TCLCURL_MULTI_COMMAND_DISPATCH_ENTRY(name, label, proc) [name] = proc,
@@ -243,72 +227,59 @@ curlMultiObjCmd (ClientData clientData, Tcl_Interp* interp,
     return result;
 }
 
-static int
-TclCurl_MultiDispatchAddHandle(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(AddHandle)
+{
     CURLMcode errorCode;
 
     errorCode=curlAddMultiHandle(interp,curlMultiData,objv[2]);
     return curlReturnCURLMcode(interp,errorCode);
 }
 
-static int
-TclCurl_MultiDispatchRemoveHandle(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(RemoveHandle)
+{
     CURLMcode errorCode;
 
     errorCode=curlRemoveMultiHandle(interp,curlMultiData,objv[2]);
     return curlReturnCURLMcode(interp,errorCode);
 }
 
-static int
-TclCurl_MultiDispatchPerform(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(Perform)
+{
     return curlMultiPerform(interp,curlMultiData);
 }
 
-static int
-TclCurl_MultiDispatchCleanup(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(Cleanup)
+{
     Tcl_DeleteCommandFromToken(interp,curlMultiData->tcl_cmd_token);
     return TCL_OK;
 }
 
-static int
-TclCurl_MultiDispatchGetInfo(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(GetInfo)
+{
     curlMultiGetInfo(interp,curlMultiData);
     return TCL_OK;
 }
 
-static int
-TclCurl_MultiDispatchActive(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(Active)
+{
     curlMultiActiveTransfers(interp,curlMultiData);
     return TCL_OK;
 }
 
-static int
-TclCurl_MultiDispatchAuto(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(Auto)
+{
     curlMultiAutoTransfer(interp,curlMultiData,objc,objv);
     return TCL_OK;
 }
 
-static int
-TclCurl_MultiDispatchConfigure(Tcl_Interp* interp,
-        struct curlMultiObjData* curlMultiData, int objc,
-        Tcl_Obj* const objv[]) {
+TCLCURL_MULTI_DISPATCH(Configure)
+{
     curlMultiConfigTransfer(interp,curlMultiData,objc,objv);
     return TCL_OK;
 }
+
+#undef TCLCURL_MULTI_DISPATCH
+#undef TCLCURL_MULTI_ARGS
 
 /*
  *----------------------------------------------------------------------
