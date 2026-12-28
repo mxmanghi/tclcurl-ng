@@ -1,0 +1,114 @@
+# Unix socket-action driver. No test calls perform to advance a transfer.
+package require tcltest
+namespace import ::tcltest::*
+source [file join [file dirname [file normalize [info script]]] support.tcl]
+::tclcurl::test::load_package
+
+namespace eval ::asynchio {
+    variable url "file://[file normalize [info script]]"
+}
+
+# Until completion callbacks are implemented, inspect the existing message
+# queue. The deadline bounds the test even if the driver loses a wakeup.
+proc ::asynchio::waitForResult {multi} {
+    set limit [expr {[clock milliseconds] + 4000}]
+    while {[clock milliseconds] < $limit} {
+        set info [$multi getinfo]
+        if {[lindex $info 0] ne {}} {return $info}
+        after 10 {set ::asynchio::tick 1}
+        vwait ::asynchio::tick
+    }
+    error "no transfer result"
+}
+
+test asynchio-1.1 {initial wakeup is deferred and the driver is exclusive} -constraints unix -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    $m configure -eventloop 1
+    $h configure -url $::asynchio::url -bodyvar ::asynchio::body
+    $m addhandle $h
+    set before [lindex [$m getinfo] 0]
+    set guards [list [catch {$m perform}] [catch {$m active}] [catch {$m auto}] \
+            [catch {$m configure -eventloop 0}]]
+    lassign [::asynchio::waitForResult $m] easy done result
+    $m removehandle $h
+    $m configure -eventloop 0
+    list $before $guards [expr {$easy eq $h}] $done $result \
+            [expr {[string length $::asynchio::body] > 0}] [$m perform]
+} -cleanup {
+    $m cleanup
+    $h cleanup
+} -result {{} {1 1 1 1} 1 1 0 1 0}
+
+test asynchio-1.2 {destroying the multi cancels its pending initial timer} -constraints unix -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    set ::asynchio::body {}
+    $h configure -url $::asynchio::url -writeproc {append ::asynchio::body}
+    $m configure -eventloop 1
+    $m addhandle $h
+    $m cleanup
+    update
+    list $::asynchio::body [catch {$h reset}]
+} -cleanup {
+    $h cleanup
+} -result {{} 0}
+
+test asynchio-2.1 {socket readiness delivers a chunked body to -writeproc} \
+        -constraints {unix http_server} -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    set ::asynchio::body {}
+    $h configure -url [::tclcurl::test::server::base_url slow-chunked-data] \
+            -writeproc {append ::asynchio::body} -noprogress 1
+    $m configure -eventloop 1
+    $m addhandle $h
+    lassign [::asynchio::waitForResult $m] easy done result
+    list [expr {$easy eq $h}] $done $result \
+            [expr {$::asynchio::body eq [::tclcurl::test::negotiation_payload]}]
+} -cleanup {
+    $m cleanup
+    $h cleanup
+} -result {1 1 0 1}
+
+test asynchio-2.2 {libcurl deadline expires while the server is silent} \
+        -constraints {unix http_server} -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    $h configure -url [::tclcurl::test::server::base_url wait-600ms?reply=none] \
+            -timeoutms 100 -bodyvar ::asynchio::body -noprogress 1
+    $m configure -eventloop 1
+    $m addhandle $h
+    lindex [::asynchio::waitForResult $m] 2
+} -cleanup {
+    $m cleanup
+    $h cleanup
+} -result 28
+
+proc ::asynchio::deleteMulti {multi bytes} {
+    if {![info exists ::asynchio::deleted]} {
+        rename $multi {}
+        set ::asynchio::deleted 1
+    }
+}
+
+test asynchio-2.3 {deleting the multi from a live socket callback releases its easy handle} \
+        -constraints {unix http_server} -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    $h configure -url [::tclcurl::test::server::base_url slow-chunked-data] \
+            -writeproc [list ::asynchio::deleteMulti $m] -noprogress 1
+    $m configure -eventloop 1
+    $m addhandle $h
+    set guard [after 4000 {set ::asynchio::deleted 0}]
+    vwait ::asynchio::deleted
+    update
+    list $::asynchio::deleted [info commands $m] [catch {$h reset}]
+} -cleanup {
+    after cancel $guard
+    unset -nocomplain ::asynchio::deleted
+    if {[llength [info commands $m]]} {$m cleanup}
+    $h cleanup
+} -result {1 {} 0}
+
+cleanupTests

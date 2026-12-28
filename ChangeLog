@@ -1,3 +1,7 @@
+2026-12-28 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/multi_asynch_io.[ch]: Add new asynchronous handling of multi
+	controlled transfers
+
 2026-12-23 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/curl_setopts.[hc]: Add TclCurl_HandleSetoptsBlob to handle various
 	SSL options such as -cainfoblob, -sslcertblob, -sslkeyblob that return or

@@ -379,6 +379,12 @@ VPATH = $(srcdir):$(srcdir)/generic:$(srcdir)/unix:$(srcdir)/win:$(srcdir)/macos
 
 curl_setopts.@OBJEXT@: config.h
 
+multi.@OBJEXT@ tclcurl.@OBJEXT@ multi_asynchio.@OBJEXT@: $(srcdir)/generic/multi.h
+multi.@OBJEXT@ multi_asynchio.@OBJEXT@: $(srcdir)/generic/multi_asynchio.h
+
+multi_asynchio_unix.@OBJEXT@: $(srcdir)/unix/multi_asynchio.c $(srcdir)/generic/multi_asynchio.h $(srcdir)/generic/multi.h
+	$(COMPILE) -c `@CYGPATH@ $(srcdir)/unix/multi_asynchio.c` -o $@
+
 tclsample.@OBJEXT@:	sampleUuid.h
 
 $(srcdir)/manifest.uuid:

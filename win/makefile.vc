@@ -47,6 +47,7 @@ LIBDIR = $(GENERICDIR)
 
 PRJ_OBJS = \
 	$(TMP_DIR)\tclcurl.obj     \
+	$(TMP_DIR)\multi_asynchio.obj \
 	$(TMP_DIR)\multi.obj
 
 PRJ_DEFINES = -D _CRT_SECURE_NO_DEPRECATE -D _CRT_NONSTDC_NO_DEPRECATE

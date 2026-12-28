@@ -5746,7 +5746,7 @@ printf '%s\n' "$ac_cv_c_bigendian" >&6; }
 #-----------------------------------------------------------------------
 
 
-    vars="tclcurl.c tcl_size.c curl_mime.c curl_setopts.c curl_getinfo.c ftp.c curl_utils.c multi.c"
+    vars="tclcurl.c tcl_size.c curl_mime.c curl_setopts.c curl_getinfo.c ftp.c curl_utils.c multi.c multi_asynchio.c"
     for i in $vars; do
 	case $i in
 	    \$*)
@@ -6333,10 +6333,9 @@ printf '%s\n' "#define BUILD_sample 1" >>confdefs.h
     #TEA_ADD_SOURCES([win/winFile.c])
     #TEA_ADD_INCLUDES([-I\"$(${CYGPATH}${srcdir}/win)\"])
 else
-    # Ensure no empty else clauses
-    :
-    #TEA_ADD_SOURCES([unix/unixFile.c])
-    #TEA_ADD_LIBS([-lsuperfly])
+    # TEA_ADD_SOURCES strips directories. Give the Unix adapter its own object.
+    PKG_SOURCES="$PKG_SOURCES unix/multi_asynchio.c"
+    PKG_OBJECTS="$PKG_OBJECTS multi_asynchio_unix.${OBJEXT}"
 fi
 
 

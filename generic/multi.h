@@ -40,6 +40,7 @@ struct curlMultiObjData {
     fd_set                  fdexcep;
     int                     runningTransfers;
     char*                   postCommand;
+    struct TclCurlAsync*    async;
 };
 
 struct curlEvent {
@@ -51,6 +52,7 @@ struct curlEvent {
 #define TCLCURL_MULTI_COMMAND_LIST(X) \
     X(TCLCURL_MULTI_CMD_ADDHANDLE, "addhandle", TclCurl_MultiDispatchAddHandle) \
     X(TCLCURL_MULTI_CMD_REMOVEHANDLE, "removehandle", TclCurl_MultiDispatchRemoveHandle) \
+    X(TCLCURL_MULTI_CMD_CANCEL, "cancel", TclCurl_MultiDispatchCancel) \
     X(TCLCURL_MULTI_CMD_PERFORM, "perform", TclCurl_MultiDispatchPerform) \
     X(TCLCURL_MULTI_CMD_CLEANUP, "cleanup", TclCurl_MultiDispatchCleanup) \
     X(TCLCURL_MULTI_CMD_GETINFO, "getinfo", TclCurl_MultiDispatchGetInfo) \
@@ -67,7 +69,9 @@ typedef enum {
 
 #define TCLCURL_MULTI_CONFIG_LIST(X) \
     X(TCLCURL_MULTI_CONFIG_PIPELINING, "-pipelining", CURLMOPT_PIPELINING, SetMultiOptLong) \
-    X(TCLCURL_MULTI_CONFIG_MAXCONNECTS, "-maxconnects", CURLMOPT_MAXCONNECTS, SetMultiOptLong)
+    X(TCLCURL_MULTI_CONFIG_MAXCONNECTS, "-maxconnects", CURLMOPT_MAXCONNECTS, SetMultiOptLong) \
+    X(TCLCURL_MULTI_CONFIG_EVENTLOOP, "-eventloop", 0, TclCurl_AsyncConfigure) \
+    X(TCLCURL_MULTI_CONFIG_COMPLETIONPROC, "-completionproc", 0, TclCurl_AsyncConfigure)
 
 typedef enum {
 #define TCLCURL_MULTI_CONFIG_ENUM_ENTRY(name, label, opt, proc) name,
@@ -113,7 +117,7 @@ char* curlGetEasyName(struct curlMultiObjData* multiDataPtr,CURL* easyHandle);
 
 int curlMultiAutoTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData, int objc,Tcl_Obj* const objv[]);
 int curlMultiSetOpts(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData,Tcl_Obj* const objv,int tableIndex);
-int SetMultiOptLong(Tcl_Interp* interp,CURLM* curlMultiHandle,CURLMoption opt,
+int SetMultiOptLong(Tcl_Interp* interp,struct curlMultiObjData* multi,CURLMoption opt,
         int tableIndex,Tcl_Obj* tclObj);
 
 int curlMultiConfigTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData, int objc,Tcl_Obj* const objv[]);
