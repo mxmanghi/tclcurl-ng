@@ -280,7 +280,7 @@ transferred files may not be complete.
 .PP
 This support is still experimental and may change without warning.
 .PP
-You can find a couple of examples at \f(CRtests/multi\fR.
+You can find a couple of examples at \f(CRexamples/legacy/multi\fR.
 .SH curl::multistrerror errorCode
 .LP
 This procedure returns a string describing the error code passed in the

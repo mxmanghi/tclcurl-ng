@@ -15,8 +15,7 @@ struct TclCurlAsync {
     int filesSuspended;
 };
 
-int TclCurl_AsyncConfigure(Tcl_Interp*, struct curlMultiObjData*, CURLMoption,
-        int, Tcl_Obj*);
+int TclCurl_AsyncConfigure(Tcl_Interp*, struct curlMultiObjData*, CURLMoption, int, Tcl_Obj*);
 int TclCurl_AsyncCancel(Tcl_Interp*, struct curlMultiObjData*, Tcl_Obj*);
 void TclCurl_AsyncStop(struct curlMultiObjData*);
 void TclCurl_AsyncResume(struct curlMultiObjData*);

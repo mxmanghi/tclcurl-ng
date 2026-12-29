@@ -243,7 +243,7 @@ transferred files may not be complete.
 
 This support is still experimental and may change without warning.
 
-You can find a couple of examples at `tests/multi`.
+You can find a couple of examples at `examples/legacy/multi`.
 
 # curl::multistrerror errorCode
 

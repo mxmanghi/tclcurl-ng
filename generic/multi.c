@@ -147,22 +147,20 @@ curlCreateMultiObjCmd (Tcl_Interp* interp,struct curlMultiObjData* curlMultiData
  */
 
 int
-curlInitMultiObjCmd (ClientData clientData, Tcl_Interp* interp,
-        int objc,Tcl_Obj* const objv[]) {
+curlInitMultiObjCmd (ClientData clientData, Tcl_Interp* interp, int objc,Tcl_Obj* const objv[])
+{
+    Tcl_Obj*                 result;
+    struct curlMultiObjData* curlMultiData;
+    char*                    multiHandleName;
 
-
-    Tcl_Obj*                     result;
-    struct curlMultiObjData*     curlMultiData;
-    char*                        multiHandleName;
-
-    curlMultiData=(struct curlMultiObjData *)Tcl_Alloc(sizeof(struct curlMultiObjData));
-    if (curlMultiData==NULL) {
+    curlMultiData = (struct curlMultiObjData *)Tcl_Alloc(sizeof(struct curlMultiObjData));
+    if (curlMultiData == NULL) {
         result=Tcl_NewStringObj("Couldn't allocate memory",-1);
         Tcl_SetObjResult(interp,result); 
         return TCL_ERROR;
     }
 
-    memset(curlMultiData, 0, sizeof(struct curlMultiObjData));
+    memset(curlMultiData,0,sizeof(struct curlMultiObjData));
     curlMultiData->interp=interp;
 
     curlMultiData->mcurl=curl_multi_init();
@@ -316,12 +314,10 @@ TCLCURL_MULTI_DISPATCH(Configure)
  *----------------------------------------------------------------------
  */
 CURLMcode
-curlAddMultiHandle(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData
-        ,Tcl_Obj* objvPtr) {
+curlAddMultiHandle(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData,Tcl_Obj* objvPtr) {
 
     struct curlObjData*        curlDataPtr;
     CURLMcode                  errorCode;
-
 
     curlDataPtr=curlGetEasyHandle(interp,objvPtr);
     if (curlDataPtr == NULL) return CURLM_BAD_EASY_HANDLE;
@@ -605,7 +601,7 @@ curlMultiGetInfo(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData) {
  *----------------------------------------------------------------------
  *
  * curlMultiActiveTransfers --
- *    This function is used to know whether an connection is ready to
+ *    This function is used to know whether a connection is ready to
  *    transfer data. This code has been copied almost verbatim from
  *    libcurl's examples.
  *
@@ -632,13 +628,13 @@ curlMultiGetActiveTransfers( struct curlMultiObjData* curlMultiData) {
 
     /* get file descriptors from the transfers */
     curl_multi_fdset(curlMultiData->mcurl,
-            &(curlMultiData->fdread),
-            &(curlMultiData->fdwrite),
-            &(curlMultiData->fdexcep), &maxfd);
+                     &(curlMultiData->fdread),
+                     &(curlMultiData->fdwrite),
+                     &(curlMultiData->fdexcep), &maxfd);
 
-    selectCode = select(maxfd+1, &(curlMultiData->fdread)
-            , &(curlMultiData->fdwrite), &(curlMultiData->fdexcep)
-            , &timeout);
+    selectCode = select(maxfd+1, &(curlMultiData->fdread),
+                        &(curlMultiData->fdwrite), &(curlMultiData->fdexcep),
+                        &timeout);
 
     return selectCode;
 }
@@ -878,7 +874,7 @@ curlMultiAutoTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData
         int objc,Tcl_Obj* const objv[]) {
 
     TclCurl_MultiStopAuto(curlMultiData);
-    if (objc==4) {
+    if (objc == 4) {
         Tcl_Free(curlMultiData->postCommand);
         curlMultiData->postCommand=curlstrdup(Tcl_GetString(objv[3]));
     }
@@ -909,11 +905,10 @@ curlMultiAutoTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData
  */
 
 int
-curlMultiConfigTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData,
-        int objc,Tcl_Obj* const objv[]) {
-    int            tableIndex;
-    int            i;
-    int            j;
+curlMultiConfigTransfer(Tcl_Interp* interp, struct curlMultiObjData* curlMultiData, int objc, Tcl_Obj* const objv[]) {
+    int tableIndex;
+    int i;
+    int j;
 
     Tcl_Obj*       resultPtr;
     char           errorMsg[500];
@@ -1053,10 +1048,10 @@ curlEventCheck(ClientData clientData, int flags) {
                 (Tcl_EventCheckProc *)curlEventCheck, (ClientData *)curlMultiData);
     } else {
         if (selectCode >= 0) {
-            curlEventPtr=(struct curlEvent *)Tcl_Alloc(sizeof(struct curlEvent));
-            curlEventPtr->proc=curlEventProc;
-            curlEventPtr->curlMultiData=curlMultiData;
-            Tcl_QueueEvent((Tcl_Event *)curlEventPtr, TCL_QUEUE_TAIL);
+            curlEventPtr = (struct curlEvent *)Tcl_Alloc(sizeof(struct curlEvent));
+            curlEventPtr->proc = curlEventProc;
+            curlEventPtr->curlMultiData = curlMultiData;
+            Tcl_QueueEvent ((Tcl_Event *)curlEventPtr,TCL_QUEUE_TAIL);
         }
     }
 }
@@ -1070,31 +1065,32 @@ curlEventCheck(ClientData clientData, int flags) {
  * Parameters:
  *  They are passed automagically by Tcl.
  *----------------------------------------------------------------------
-*/ 
+ */ 
 
 int
 curlEventProc(Tcl_Event* evPtr,int flags) {
-    struct curlMultiObjData*   curlMultiData;
-    //CURLMcode                errorCode;
-    Tcl_Obj*                   tclCommandObjPtr;
-    char                       tclCommand[300];
+    struct curlMultiObjData* curlMultiData;
+    Tcl_Obj*                 tclCommandObjPtr;
+    char                     tclCommand[300];
 
     curlMultiData = (struct curlMultiObjData *)((struct curlEvent *)evPtr)->curlMultiData;
     if (curlMultiData->busy) return 0;
+
     Tcl_Preserve(curlMultiData);
     curlMultiDrive(curlMultiData);
-    if (!curlMultiData->deletePending && curlMultiData->runningTransfers==0) {
-        if (curlMultiData->postCommand!=NULL) {
+    if (!curlMultiData->deletePending && curlMultiData->runningTransfers == 0) {
+        if (curlMultiData->postCommand != NULL) {
             snprintf(tclCommand,299,"%s",curlMultiData->postCommand);
-            tclCommandObjPtr=Tcl_NewStringObj(tclCommand,-1);
-            if (Tcl_EvalObjEx(curlMultiData->interp,tclCommandObjPtr,TCL_EVAL_GLOBAL)!=TCL_OK) {
+            tclCommandObjPtr = Tcl_NewStringObj(tclCommand,-1);
+            if (Tcl_EvalObjEx(curlMultiData->interp,tclCommandObjPtr,TCL_EVAL_GLOBAL) != TCL_OK) {
 /*
                 fprintf(stdout,"Error invoking command\n");
                 fprintf(stdout,"Error: %s\n",Tcl_GetString(Tcl_GetObjResult(curlMultiData->interp)));
-*/
+ */
             }
         }
     }
     Tcl_Release(curlMultiData);
+
     return 1;
 }
