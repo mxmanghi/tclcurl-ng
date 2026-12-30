@@ -14,59 +14,43 @@
 
 namespace eval curl {
 
-# A subclass only has to supply bytes. Keep the MIME protocol translation
-# separate so even a payload that looks like a control result is sent intact.
+# Every MIME reader implements the same size, read and seek protocol.
+# Subclasses can supply raw bytes and let these methods translate results.
 if {![info object isa class ::curl::MimeReader]} {
     oo::class create ::curl::MimeReader {
-        method read {capacity} {
-            error "a MimeReader subclass must implement read"
+        method readBytes {num_bytes} {
+            error "a MimeReader subclass must implement readBytes"
         }
 
-        method size {} {return -1}
-        method seek {offset origin} {return 2}
+        method sourceSize {} {return -1}
+        method seekSource {offset origin} {return 2}
 
-        # A nonblocking source may override this method to signal pause.
-        method readResult {capacity} {
-            set bytes [my read $capacity]
+        method size {} {
+            set length [my sourceSize]
+            if {$length eq "-1"} {return unknown}
+            return [list size $length]
+        }
+
+        # Only an empty byte sequence signals EOF, even if the payload
+        # itself looks like a callback result.
+        method read {num_bytes} {
+            set bytes [my readBytes $num_bytes]
             if {[string length $bytes] == 0} {
                 return [dict create status eof data {}]
             }
             return [dict create status ok data $bytes]
         }
 
-        method callback {operation args} {
-            switch -- $operation {
-                size {
-                    set length [my size]
-                    if {$length eq "-1"} {return unknown}
-                    return [list size $length]
-                }
-                read {
-                    return [my readResult {*}$args]
-                }
-                seek {
-                    switch -- [my seek {*}$args] {
-                        0 {return ok}
-                        1 {return fail}
-                        2 {return cantseek}
-                        default {error "MimeReader seek must return 0, 1 or 2"}
-                    }
-                }
-                default {error "unknown MIME reader operation: $operation"}
+        method seek {offset origin} {
+            switch -- [my seekSource $offset $origin] {
+                0 {return ok}
+                1 {return fail}
+                2 {return cantseek}
+                default {error "MimeReader seekSource must return 0, 1 or 2"}
             }
         }
     }
     oo::objdefine ::curl::MimeReader unexport new create
-}
-
-# Called once at registration for a one-word prefix. Resolve the object
-# at global scope, just as TclCurl does when invoking the saved prefix.
-proc ::curl::mimeReaderPrefix {prefix} {
-    set command [lindex $prefix 0]
-    if {[info object isa typeof ::$command ::curl::MimeReader]} {
-        return [list $command callback]
-    }
-    return $prefix
 }
 
 ################################################################################

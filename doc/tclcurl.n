@@ -915,9 +915,12 @@ See \f(CRexamples/legacy/httpPost.tcl\fR and
 \fBCallback-backed bodies\fR
 .IP
 Use \fB\(oqreadproc\(cq\fR with a nonempty Tcl command-prefix list to supply a
-part\(cqs body through Tcl code. For a simple source, subclass
-\f(CR::curl::MimeReader\fR and implement \f(CRread {capacity}\fR to return bytes or
-an empty string at EOF. Register the object with \f(CRreadproc [list $reader]\fR.
+part\(cqs body through Tcl code. Run \f(CRpackage require TclCurl 8.1\fR to load
+the TclOO base class \f(CR::curl::MimeReader\fR. For a simple source, subclass
+it and implement \f(CRreadBytes {num_bytes}\fR to return bytes or an empty
+string at EOF. Register the object with \f(CRreadproc [list $reader]\fR.
+The base class implements the same \f(CRsize\fR, \f(CRread\fR and \f(CRseek\fR protocol
+that any other Tcl command can implement directly.
 See \fBtclcurl-callbacks(n)\fR for optional methods, the direct callback
 protocol, pause/resume, ownership, error handling, and examples.
 The easy \fB-readproc\fR option uses a separate interface. Pending
@@ -2134,11 +2137,11 @@ details.
 Some of the options libcurl offers are not supported, I don\(cqt think them worth
 supporting in TclCurl but if you need one of them don\(cqt forget to complain:
 .PP
-\fBCURLOPT\f(BIFRESH\fBCONNECT, CURLOPT\f(BIFORBID\fBREUSE, CURLOPT_PRIVATE,\fR
+\fBCURLOPT_FRESH_CONNECT, CURLOPT_FORBID_REUSE, CURLOPT_PRIVATE,\fR
 .PP
-\fBCURLOPT\f(BISSL\fBCTX\f(BIFUNCTION, CURLOPT\fBSSL\f(BICTX\fBDATA, CURLOPT\f(BISSL\fBCTX_FUNCTION and\fR
+\fBCURLOPT_SSL_CTX_FUNCTION, CURLOPT_SSL_CTX_DATA,\fR
 .PP
-\fBCURLOPT\f(BICONNECT\fBONLY, CURLOPT\f(BIOPENSOCKETFUNCTION, CURLOPT\fBOPENSOCKETDATA.\fR
+\fBCURLOPT_CONNECT_ONLY, CURLOPT_OPENSOCKETFUNCTION and CURLOPT_OPENSOCKETDATA.\fR
 .SH curlHandle perform
 .LP
 This procedure is called after the

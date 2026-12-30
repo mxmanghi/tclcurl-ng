@@ -342,7 +342,9 @@ literal `eof` bytes, EOF and abort statuses, malformed or inconsistent results,
 Tcl errors, pause/resume through multi, nested error reporting, and callback
 body replacement/reset/duplication restrictions. It also checks size discovery,
 declared-length mismatches, and seek/rewind results through a 307 redirect.
-The TclOO tests cover `::curl::MimeReader` defaults, raw byte results,
-independent positions, redirect replay and error handling.
+The TclOO tests cover how `::curl::MimeReader` translates `readBytes`,
+`sourceSize` and `seekSource` results, along with independent positions,
+redirect replay and error handling. They also exercise a TclOO object
+that implements `size`, `read` and `seek` without inheriting from the class.
 Run it with
 `tclsh tests/all.tcl -file mime_callback.test` against the HTTP test server.

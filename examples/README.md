@@ -96,14 +96,15 @@ sends the five bytes `00 65 6f 66 ff`, including a NUL and the letters
 
 You can also `source examples/mime_reader.tcl` to load the classes without
 starting a transfer. Both classes inherit from `::curl::MimeReader`,
-which is available through `package require TclCurl`.
+which is available through `package require TclCurl 8.1`.
 
-- `::mimeExample::ChannelReader` implements only `read {capacity}`. It
+- `::mimeExample::ChannelReader` implements only `readBytes {num_bytes}`. It
   returns bytes from a blocking binary channel and an empty result at EOF.
-- `::mimeExample::ByteReader` adds `size` and `seek` so TclCurl can report
+- `::mimeExample::ByteReader` adds `sourceSize` and `seekSource` to report
   the length and replay the part after a redirect.
 
-Register either object with `readproc [list $reader]`. See the
+Register either object with `readproc [list $reader]`. TclCurl calls the
+inherited `size`, `read` and `seek` methods directly. See the
 [callback manual](../doc/tclcurl-callbacks.n.md) for a minimal subclass
 and options for nonblocking sources.
 

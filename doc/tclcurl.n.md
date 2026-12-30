@@ -913,9 +913,12 @@ default with **curlHandle reset**.
     **Callback-backed bodies**
 
     Use **'readproc'** with a nonempty Tcl command-prefix list to supply a
-    part's body through Tcl code. For a simple source, subclass
-    `::curl::MimeReader` and implement `read {capacity}` to return bytes or
-    an empty string at EOF. Register the object with `readproc [list $reader]`.
+    part's body through Tcl code. Run `package require TclCurl 8.1` to load
+    the TclOO base class `::curl::MimeReader`. For a simple source, subclass
+    it and implement `readBytes {num_bytes}` to return bytes or an empty
+    string at EOF. Register the object with `readproc [list $reader]`.
+    The base class implements the same `size`, `read` and `seek` protocol
+    that any other Tcl command can implement directly.
     See **tclcurl-callbacks(n)** for optional methods, the direct callback
     protocol, pause/resume, ownership, error handling, and examples.
     The easy **-readproc** option uses a separate interface. Pending
@@ -2102,11 +2105,11 @@ default with **curlHandle reset**.
 Some of the options libcurl offers are not supported, I don't think them worth
 supporting in TclCurl but if you need one of them don't forget to complain:
 
-**CURLOPT_FRESH_CONNECT, CURLOPT_FORBID_REUSE, CURLOPT_PRIVATE,**
+**CURLOPT\_FRESH\_CONNECT, CURLOPT\_FORBID\_REUSE, CURLOPT\_PRIVATE,**
 
-**CURLOPT_SSL_CTX_FUNCTION, CURLOPT_SSL_CTX_DATA, CURLOPT_SSL_CTX_FUNCTION and**
+**CURLOPT\_SSL\_CTX\_FUNCTION, CURLOPT\_SSL\_CTX\_DATA,**
 
-**CURLOPT_CONNECT_ONLY, CURLOPT_OPENSOCKETFUNCTION, CURLOPT_OPENSOCKETDATA.**
+**CURLOPT\_CONNECT\_ONLY, CURLOPT\_OPENSOCKETFUNCTION and CURLOPT\_OPENSOCKETDATA.**
 
 # curlHandle perform
 

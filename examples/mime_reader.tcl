@@ -1,23 +1,23 @@
 #!/usr/bin/env tclsh
 # Source this file to use the classes, or run it to upload two MIME parts.
 
-package require TclCurl
+package require TclCurl 8.1
 namespace eval ::mimeExample {}
 
-# A blocking binary channel only needs read. The caller owns the channel.
+# A blocking binary channel only needs readBytes. The caller owns the channel.
 oo::class create ::mimeExample::ChannelReader {
     superclass ::curl::MimeReader
     variable channel
 
     constructor {ch} {set channel $ch}
 
-    method read {capacity} {
-        return [read $channel $capacity]
+    method readBytes {num_bytes} {
+        return [chan read $channel $num_bytes]
     }
 }
 
 # A seekable source backed by a Tcl byte array. Encode text before passing
-# it to the constructor so the position and capacity both count bytes.
+# it to the constructor so the position and read limit both count bytes.
 oo::class create ::mimeExample::ByteReader {
     superclass ::curl::MimeReader
     variable bytes position
@@ -27,18 +27,18 @@ oo::class create ::mimeExample::ByteReader {
         set position 0
     }
 
-    method size {} {
+    method sourceSize {} {
         return [string length $bytes]
     }
 
-    method read {capacity} {
-        set last [expr {$position + $capacity - 1}]
+    method readBytes {num_bytes} {
+        set last [expr {$position + $num_bytes - 1}]
         set chunk [string range $bytes $position $last]
         incr position [string length $chunk]
         return $chunk
     }
 
-    method seek {offset origin} {
+    method seekSource {offset origin} {
         switch -- $origin {
             set {set base 0}
             cur {set base $position}

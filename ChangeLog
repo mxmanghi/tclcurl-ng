@@ -1,3 +1,11 @@
+2026-12-31 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* generic/tclcurl.tcl:
+	* generic/curl_mime.c: Now implementing a data source callback protocol
+	that implements methods read,size,seek that can be implemented with
+	regular Tcl procedures or subclassing the abstract ::tclcurl::MimeReader
+	class
+	* doc/tclcurl-callbacks.n.md.in: improve documentation
+
 2026-12-28 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/multi_asynch_io.[ch]: Add new asynchronous handling of multi
 	controlled transfers

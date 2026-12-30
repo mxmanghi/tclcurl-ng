@@ -200,7 +200,7 @@ proc ::mime_callback::source {mode operation args} {
             }
         }
         read {
-            lassign $args capacity
+            lassign $args ::mime_callback::requested
             set bytes [binary format H* 300080ff]
             set position $::mime_callback::position
             if {$position == 4} {return {status eof data {}}}
@@ -257,6 +257,11 @@ foreach {mode pattern} {short {*EOF before declared*} long {*exceeded declared*}
                 -httppost [list readproc [list ::mime_callback::source $mode]] \
                 -httpheader {Expect:} -timeout 5 -bodyvar ::mime_callback::body
             set failed [catch {$h perform} message]
+            # Some libcurl versions cap the request at the declared length.
+            # In that case the four-byte result fails the per-read check first.
+            if {$mode eq "long" && $::mime_callback::requested < 4} {
+                set pattern {*1 to the requested number of bytes}
+            }
             list $failed [string match $pattern $message]
         }
     } -result {1 1}
@@ -318,7 +323,8 @@ test mime-callback-7.1 {TclOO readers have independent positions and bounded see
         $first destroy
         $second destroy
     }
-} -result {3 AB X 0 BC {} 0 1 Z}
+} -result [list {size 3} {status ok data AB} {status ok data X} \
+    ok {status ok data BC} {status eof data {}} ok fail {status ok data Z}]
 
 test mime-callback-7.2 {a redirect rewinds both TclOO readers} -constraints http_server -body {
     set first [::mimeExample::ByteReader new ABC]
@@ -339,16 +345,15 @@ test mime-callback-7.2 {a redirect rewinds both TclOO readers} -constraints http
     }
 } -result {0 414243 00656f66ff}
 
-test mime-callback-7.3 {MimeReader is abstract and only read is required} -body {
+test mime-callback-7.3 {MimeReader is abstract and only readBytes is required} -body {
     oo::class create ::mime_callback::Stream {
         superclass ::curl::MimeReader
-        method read {capacity} {return ""}
+        method readBytes {num_bytes} {return ""}
     }
     set reader [::mime_callback::Stream new]
     try {
-        list [catch {::curl::MimeReader new}] [$reader size] [$reader seek 0 set] \
-            [$reader read 1] [$reader callback size] [$reader callback seek 0 set] \
-            [$reader callback read 1]
+        list [catch {::curl::MimeReader new}] [$reader sourceSize] [$reader seekSource 0 set] \
+            [$reader readBytes 1] [$reader size] [$reader seek 0 set] [$reader read 1]
     } finally {
         $reader destroy
         ::mime_callback::Stream destroy
@@ -384,10 +389,10 @@ test mime-callback-7.5 {read errors reach perform and advanced readers can abort
             $h configure -url [::tclcurl::test::server::base_url request-inspect] \
                 -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
             set part [list name stream readproc [list $reader]]
-            oo::objdefine $reader method read {capacity} {error "source failed"}
+            oo::objdefine $reader method readBytes {num_bytes} {error "source failed"}
             $h configure -httppost $part
             set failed [catch {$h perform} reason]
-            oo::objdefine $reader method readResult {capacity} {
+            oo::objdefine $reader method read {num_bytes} {
                 return {status abort data {}}
             }
             $h configure -httppost $part
@@ -408,6 +413,54 @@ test mime-callback-7.6 {a one-word ordinary prefix still uses the direct interfa
         $h reset
     }
 } -result {}
+
+test mime-callback-7.7 {an independent TclOO object implements the protocol directly} -constraints http_server -body {
+    set reader [oo::object new]
+    oo::objdefine $reader {
+        variable remaining
+        method size {} {
+            set remaining ABC
+            return {size 3}
+        }
+        method read {num_bytes} {
+            if {$remaining eq ""} {return {status eof data {}}}
+            set chunk [string range $remaining 0 [expr {$num_bytes - 1}]]
+            set remaining [string range $remaining $num_bytes end]
+            return [dict create status ok data $chunk]
+        }
+        method seek {offset origin} {
+            if {$offset != 0 || $origin ne "set"} {return cantseek}
+            set remaining ABC
+            return ok
+        }
+    }
+    try {
+        ::tclcurl::test::with_easy_handle h {
+            $h configure -url [::tclcurl::test::server::base_url mime-redirect-307] \
+                -followlocation 1 -httpheader {Expect:} -timeout 5 \
+                -httppost [list name stream readproc [list $reader]] \
+                -bodyvar ::mime_callback::body
+            list [$h perform] [::mime_callback::field part.1.body-hex]
+        }
+    } finally {
+        $reader destroy
+    }
+} -result {0 414243}
+
+test mime-callback-7.8 {MimeReader reports missing or invalid source methods} -body {
+    oo::class create ::mime_callback::Incomplete {
+        superclass ::curl::MimeReader
+        method seekSource {offset origin} {return 3}
+    }
+    set reader [::mime_callback::Incomplete new]
+    try {
+        list [catch {$reader read 1} readError] $readError \
+            [catch {$reader seek 0 set} seekError] $seekError
+    } finally {
+        $reader destroy
+        ::mime_callback::Incomplete destroy
+    }
+} -result {1 {a MimeReader subclass must implement readBytes} 1 {MimeReader seekSource must return 0, 1 or 2}}
 
 namespace delete ::mimeExample
 namespace delete ::mime_callback

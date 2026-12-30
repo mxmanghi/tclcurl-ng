@@ -7,12 +7,18 @@ if {[package vsatisfies [package provide Tcl] 9.0-]} {
     set tclcurl_ext_lib [file join $dir @PKG_LIB_FILE8@] 
 }
 
-set tclcurl_load_script [subst {
-    load $tclcurl_ext_lib [string totitle @PACKAGE_NAME@]
-    source [file join $dir @TCLCURL_SCRIPTS@]
-}]
+# Installation puts the Tcl script beside the library. An in-tree build
+# keeps it in the generic source directory.
+set tclcurl_script [file join $dir @TCLCURL_SCRIPTS@]
+if {![file exists $tclcurl_script] && [file isfile [file join $dir generic @TCLCURL_SCRIPTS@]]} {
+    set tclcurl_script [file join $dir generic @TCLCURL_SCRIPTS@]
+}
+
+set tclcurl_load_script [list load $tclcurl_ext_lib [string totitle @PACKAGE_NAME@]]
+append tclcurl_load_script \n [list source $tclcurl_script]
 
 package ifneeded @PACKAGE_NAME@ @PACKAGE_VERSION@ $tclcurl_load_script
 
 unset tclcurl_load_script
+unset tclcurl_script
 unset tclcurl_ext_lib

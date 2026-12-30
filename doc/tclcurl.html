@@ -883,9 +883,12 @@ or cleanup commands are needed in Tcl.</p>
 <code>examples&#47;legacy&#47;httpBufferPost.tcl</code> for additional examples.</p>
 <p><strong>Callback-backed bodies</strong></p>
 <p>Use <strong>&#8216;readproc&#8217;</strong> with a nonempty Tcl command-prefix list to supply a
-part&#8217;s body through Tcl code. For a simple source, subclass
-<code>::curl::MimeReader</code> and implement <code>read {capacity}</code> to return bytes or
-an empty string at EOF. Register the object with <code>readproc [list $reader]</code>.
+part&#8217;s body through Tcl code. Run <code>package require TclCurl 8.1</code> to load
+the TclOO base class <code>::curl::MimeReader</code>. For a simple source, subclass
+it and implement <code>readBytes {num_bytes}</code> to return bytes or an empty
+string at EOF. Register the object with <code>readproc [list $reader]</code>.
+The base class implements the same <code>size</code>, <code>read</code> and <code>seek</code> protocol
+that any other Tcl command can implement directly.
 See <strong>tclcurl-callbacks(n)</strong> for optional methods, the direct callback
 protocol, pause&#47;resume, ownership, error handling, and examples.
 The easy <strong>-readproc</strong> option uses a separate interface. Pending
@@ -2139,9 +2142,9 @@ details.
 <h1 id="not-supported">NOT SUPPORTED</h1>
 <p>Some of the options libcurl offers are not supported, I don&#8217;t think them worth
 supporting in TclCurl but if you need one of them don&#8217;t forget to complain:</p>
-<p><strong>CURLOPT<em>FRESH</em>CONNECT, CURLOPT<em>FORBID</em>REUSE, CURLOPT_PRIVATE,</strong></p>
-<p><strong>CURLOPT<em>SSL</em>CTX<em>FUNCTION, CURLOPT</em>SSL<em>CTX</em>DATA, CURLOPT<em>SSL</em>CTX_FUNCTION and</strong></p>
-<p><strong>CURLOPT<em>CONNECT</em>ONLY, CURLOPT<em>OPENSOCKETFUNCTION, CURLOPT</em>OPENSOCKETDATA.</strong></p>
+<p><strong>CURLOPT_FRESH_CONNECT, CURLOPT_FORBID_REUSE, CURLOPT_PRIVATE,</strong></p>
+<p><strong>CURLOPT_SSL_CTX_FUNCTION, CURLOPT_SSL_CTX_DATA,</strong></p>
+<p><strong>CURLOPT_CONNECT_ONLY, CURLOPT_OPENSOCKETFUNCTION and CURLOPT_OPENSOCKETDATA.</strong></p>
 <h1 id="curlhandle-perform">curlHandle perform</h1>
 <p>This procedure is called after the</p>
 <p><strong>init</strong></p>

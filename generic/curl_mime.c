@@ -78,31 +78,6 @@ TclCurl_MimeSaveError(TclCurlMimeReader *reader)
     }
 }
 
-/* Adapt MimeReader instances once. Ordinary command prefixes and users
- * loading only the shared library retain the direct callback protocol. */
-static int
-TclCurl_MimeAdaptPrefix(TclCurlMimeReader *reader)
-{
-    Tcl_Interp *interp = reader->owner->interp;
-    const char *adapter = "::curl::mimeReaderPrefix";
-    Tcl_Obj *objv[2], *prefix;
-    int code;
-
-    if (!Tcl_FindCommand(interp,adapter,NULL,TCL_GLOBAL_ONLY)) return TCL_OK;
-    objv[0] = Tcl_NewStringObj(adapter,-1);
-    objv[1] = reader->prefix;
-    Tcl_IncrRefCount(objv[0]);
-    code = Tcl_EvalObjv(interp,2,objv,TCL_EVAL_GLOBAL);
-    Tcl_DecrRefCount(objv[0]);
-    if (code != TCL_OK) return TCL_ERROR;
-    prefix = Tcl_GetObjResult(interp);
-    Tcl_IncrRefCount(prefix);
-    Tcl_DecrRefCount(reader->prefix);
-    reader->prefix = prefix;
-    Tcl_ResetResult(interp);
-    return TCL_OK;
-}
-
 static int
 TclCurl_MimeSize(TclCurlMimeReader *reader)
 {
@@ -598,11 +573,10 @@ TclCurl_MimeAddPart(Tcl_Interp* interp, struct curlObjData* owner, curl_mime* mi
                 Tcl_IncrRefCount(reader->statusKey);
                 Tcl_IncrRefCount(reader->dataKey);
                 reader->position = 0;
-                /* Both steps can run Tcl code before MIMEPOST is attached.
+                /* Size discovery runs Tcl before MIMEPOST is attached.
                  * Guard against reset/configure/cleanup reentry. */
                 owner->state = TCLCURL_PREPARING;
-                code = count == 1 ? TclCurl_MimeAdaptPrefix(reader) : TCL_OK;
-                if (code == TCL_OK) code = TclCurl_MimeSize(reader);
+                code = TclCurl_MimeSize(reader);
                 owner->state = savedState;
                 if (code != TCL_OK) {
                     TclCurl_MimeReaderFree(reader);
