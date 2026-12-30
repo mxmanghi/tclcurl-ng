@@ -337,9 +337,12 @@ the local test framework has not yet been extended to exercise that behavior
 in a reproducible way.
 
 `tests/mime_callback.test` exercises per-part `readproc` command prefixes:
-binary data and EOF, explicit abort, malformed/empty/oversized results,
+read dictionaries with `status` and `data` in either order, binary payloads,
+literal `eof` bytes, EOF and abort statuses, malformed or inconsistent results,
 Tcl errors, pause/resume through multi, nested error reporting, and callback
 body replacement/reset/duplication restrictions. It also checks size discovery,
 declared-length mismatches, and seek/rewind results through a 307 redirect.
+The TclOO tests cover `::curl::MimeReader` defaults, raw byte results,
+independent positions, redirect replay and error handling.
 Run it with
 `tclsh tests/all.tcl -file mime_callback.test` against the HTTP test server.

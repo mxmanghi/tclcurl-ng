@@ -1,4 +1,4 @@
-# mime_callback.test -- tagged results from per-part MIME read procedures.
+# mime_callback.test -- dictionary results from per-part MIME read procedures.
 package require tcltest
 namespace import ::tcltest::*
 source [file join [file dirname [file normalize [info script]]] support.tcl]
@@ -10,26 +10,42 @@ namespace eval ::mime_callback {variable calls 0; variable paused 0}
 proc ::mime_callback::read {mode operation args} {
     if {$operation eq "size"} {return unknown}
     if {$operation eq "seek"} {return cantseek}
+    if {$operation ne "read"} {error "unexpected operation $operation"}
     lassign $args capacity
     incr ::mime_callback::calls
     switch $mode {
         binary {
-            if {$::mime_callback::calls == 1} {return [list data [binary format H* 300080ff]]}
-            return eof
+            if {$::mime_callback::calls == 1} {return [dict create status ok data [binary format H* 300080ff]]}
+            return {status eof data {}}
+        }
+        literal {
+            switch $::mime_callback::calls {
+                1 {return [dict create data eof status ok]}
+                2 {return [dict create status ok data "ends in eof"]}
+                default {return {status eof data {}}}
+            }
         }
         pause {
-            if {!$::mime_callback::paused} {set ::mime_callback::paused 1; return pause}
-            if {$::mime_callback::calls == 2} {return {data resumed}}
-            return eof
+            if {!$::mime_callback::paused} {set ::mime_callback::paused 1; return {status pause data {}}}
+            if {$::mime_callback::calls == 2} {return {status ok data resumed-eof}}
+            return {status eof data {}}
         }
         error {error {reader failed deliberately}}
-        oversized {return [list data [string repeat x [expr {$capacity + 1}]]]}
-        empty {return {data {}}}
+        oversized {return [dict create status ok data [string repeat x [expr {$capacity + 1}]]]}
+        empty {return {status ok data {}}}
         malformed {return "\{"}
-        unknown {return {other}}
-        arguments {return {eof extra}}
-        abort {return abort}
-        eof {return eof}
+        unknown {return {status other data {}}}
+        missing-data {return {status eof}}
+        missing-status {return {data bytes}}
+        wrong-key {return {status ok payload bytes}}
+        extra {return {status ok data bytes extra 1}}
+        eof-data {return {status eof data bytes}}
+        pause-data {return {status pause data bytes}}
+        abort-data {return {status abort data bytes}}
+        bare-eof {return eof}
+        empty-result {return ""}
+        abort {return {status abort data {}}}
+        eof {return {status eof data {}}}
     }
 }
 proc ::mime_callback::configure {h mode} {
@@ -47,8 +63,8 @@ proc ::mime_callback::field {key} {
     error "missing response field $key"
 }
 
-# Data and EOF are separate tags; neither ASCII '0' nor NUL ends a body.
-test mime-callback-1.1 {binary data and explicit EOF} -constraints http_server -body {
+# Only the status field signals EOF. ASCII '0' and NUL are payload bytes.
+test mime-callback-1.1 {binary data followed by EOF status} -constraints http_server -body {
     ::tclcurl::test::with_easy_handle h {
         ::mime_callback::configure $h binary
         list [$h perform] [$h getinfo responsecode] \
@@ -56,12 +72,19 @@ test mime-callback-1.1 {binary data and explicit EOF} -constraints http_server -
     }
 } -result {0 200 300080ff 2}
 
-test mime-callback-1.2 {explicit EOF permits an empty part} -constraints http_server -body {
+test mime-callback-1.2 {EOF on the first read permits an empty part} -constraints http_server -body {
     ::tclcurl::test::with_easy_handle h {
         ::mime_callback::configure $h eof
         list [$h perform] [::mime_callback::field part.1.body-length]
     }
 } -result {0 0}
+
+test mime-callback-1.3 {literal eof is preserved as a whole chunk and as a suffix} -constraints http_server -body {
+    ::tclcurl::test::with_easy_handle h {
+        ::mime_callback::configure $h literal
+        list [$h perform] [::mime_callback::field part.1.body-hex] $::mime_callback::calls
+    }
+} -result [list 0 [binary encode hex "eofends in eof"] 3]
 
 # Reject malformed results before memcpy. Errors survive easy perform's
 # normal numeric result handling; explicit abort retains libcurl's code 42.
@@ -69,8 +92,16 @@ foreach {mode pattern} {
     empty {*1 to the requested*}
     oversized {*1 to the requested*}
     malformed {*unmatched open brace*}
-    unknown {*must return*}
-    arguments {*must return*}
+    unknown {*status must be*}
+    missing-data {*must return a dictionary*}
+    missing-status {*must return a dictionary*}
+    wrong-key {*must return a dictionary*}
+    extra {*must return a dictionary*}
+    eof-data {*data must be empty*}
+    pause-data {*data must be empty*}
+    abort-data {*data must be empty*}
+    bare-eof {*missing value*}
+    empty-result {*must return a dictionary*}
     error {reader failed deliberately}
     abort {42}
 } {
@@ -109,7 +140,7 @@ test mime-callback-3.1 {pause and resume in the multi interface} -constraints ht
                 [::mime_callback::field form.stream]
         } finally {$m cleanup}
     }
-} -result {1 1 0 resumed}
+} -result {1 1 0 resumed-eof}
 
 # A prefix is required, and callback state cannot be implicitly cloned.
 # Once replaced by bytes, the effective body is safe to duplicate again.
@@ -172,10 +203,10 @@ proc ::mime_callback::source {mode operation args} {
             lassign $args capacity
             set bytes [binary format H* 300080ff]
             set position $::mime_callback::position
-            if {$position == 4} {return eof}
+            if {$position == 4} {return {status eof data {}}}
             set data [string range $bytes $position end]
             set ::mime_callback::position 4
-            return [list data $data]
+            return [dict create status ok data $data]
         }
         seek {
             lappend ::mime_callback::seeks $args
@@ -259,7 +290,7 @@ proc ::mime_callback::zero {h operation args} {
         if {![string match {handle is busy*} $message]} {error "size callback reset was not guarded"}
         return {size 0}
     }
-    if {$operation eq "read"} {return eof}
+    if {$operation eq "read"} {return {status eof data {}}}
     return cantseek
 }
 # Size discovery invokes user code during configure. Reentrant reset must not
@@ -274,5 +305,110 @@ test mime-callback-5.4 {zero size and configuration reentry guard} -constraints 
     }
 } -result {1 0 0}
 
+source [file join [::tclcurl::test::repo_root] examples mime_reader.tcl]
+
+test mime-callback-7.1 {TclOO readers have independent positions and bounded seeks} -body {
+    set first [::mimeExample::ByteReader new ABC]
+    set second [::mimeExample::ByteReader new XYZ]
+    try {
+        list [$first size] [$first read 2] [$second read 1] \
+            [$first seek -1 cur] [$first read 4] [$first read 1] \
+            [$second seek -1 end] [$second seek 1 end] [$second read 2]
+    } finally {
+        $first destroy
+        $second destroy
+    }
+} -result {3 AB X 0 BC {} 0 1 Z}
+
+test mime-callback-7.2 {a redirect rewinds both TclOO readers} -constraints http_server -body {
+    set first [::mimeExample::ByteReader new ABC]
+    set second [::mimeExample::ByteReader new [binary format H* 00656f66ff]]
+    try {
+        ::tclcurl::test::with_easy_handle h {
+            $h configure -url [::tclcurl::test::server::base_url mime-redirect-307] \
+                -followlocation 1 -httpheader {Expect:} -timeout 5 \
+                -httppost [list name first readproc [list $first]] \
+                -httppost [list name second readproc [list $second]] \
+                -bodyvar ::mime_callback::body
+            list [$h perform] [::mime_callback::field part.1.body-hex] \
+                [::mime_callback::field part.2.body-hex]
+        }
+    } finally {
+        $first destroy
+        $second destroy
+    }
+} -result {0 414243 00656f66ff}
+
+test mime-callback-7.3 {MimeReader is abstract and only read is required} -body {
+    oo::class create ::mime_callback::Stream {
+        superclass ::curl::MimeReader
+        method read {capacity} {return ""}
+    }
+    set reader [::mime_callback::Stream new]
+    try {
+        list [catch {::curl::MimeReader new}] [$reader size] [$reader seek 0 set] \
+            [$reader read 1] [$reader callback size] [$reader callback seek 0 set] \
+            [$reader callback read 1]
+    } finally {
+        $reader destroy
+        ::mime_callback::Stream destroy
+    }
+} -result {1 -1 2 {} unknown cantseek {status eof data {}}}
+
+# A plain byte sequence can itself be a valid control dictionary. Only the
+# full callback interface interprets it as one.
+test mime-callback-7.4 {a read-only channel reader sends dictionary-shaped bytes} -constraints http_server -body {
+    set channel [file tempfile path]
+    chan configure $channel -translation binary
+    puts -nonewline $channel {status eof data {}}
+    seek $channel 0
+    set reader [::mimeExample::ChannelReader new $channel]
+    try {
+        ::tclcurl::test::with_easy_handle h {
+            $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -httppost [list name stream readproc [list $reader]] \
+                -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
+            list [$h perform] [::mime_callback::field part.1.body-hex] [eof $channel]
+        }
+    } finally {
+        $reader destroy
+        close $channel
+        file delete $path
+    }
+} -result [list 0 [binary encode hex {status eof data {}}] 1]
+
+test mime-callback-7.5 {read errors reach perform and advanced readers can abort} -constraints http_server -body {
+    set reader [::mimeExample::ByteReader new ABC]
+    try {
+        ::tclcurl::test::with_easy_handle h {
+            $h configure -url [::tclcurl::test::server::base_url request-inspect] \
+                -bodyvar ::mime_callback::body -httpheader {Expect:} -timeout 5
+            set part [list name stream readproc [list $reader]]
+            oo::objdefine $reader method read {capacity} {error "source failed"}
+            $h configure -httppost $part
+            set failed [catch {$h perform} reason]
+            oo::objdefine $reader method readResult {capacity} {
+                return {status abort data {}}
+            }
+            $h configure -httppost $part
+            list $failed $reason [catch {$h perform} code] $code
+        }
+    } finally {
+        $reader destroy
+    }
+} -result {1 {source failed} 1 42}
+
+test mime-callback-7.6 {a one-word ordinary prefix still uses the direct interface} -body {
+    proc ::mime_callback::direct {operation args} {
+        if {$operation ne "size"} {error "unexpected operation $operation"}
+        return {size 1}
+    }
+    ::tclcurl::test::with_easy_handle h {
+        $h configure -httppost {name stream readproc ::mime_callback::direct}
+        $h reset
+    }
+} -result {}
+
+namespace delete ::mimeExample
 namespace delete ::mime_callback
 cleanupTests

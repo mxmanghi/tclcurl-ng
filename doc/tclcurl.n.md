@@ -913,10 +913,13 @@ default with **curlHandle reset**.
     **Callback-backed bodies**
 
     Use **'readproc'** with a nonempty Tcl command-prefix list to supply a
-    part's body through Tcl code. See **tclcurl-callbacks(n)** for the complete
-    `size`, `read`, and `seek` protocol, tagged results, pause/resume, ownership,
-    error handling, and examples. This differs from the easy **-readproc**
-    option. Pending callback-backed MIME bodies cannot be duplicated.
+    part's body through Tcl code. For a simple source, subclass
+    `::curl::MimeReader` and implement `read {capacity}` to return bytes or
+    an empty string at EOF. Register the object with `readproc [list $reader]`.
+    See **tclcurl-callbacks(n)** for optional methods, the direct callback
+    protocol, pause/resume, ownership, error handling, and examples.
+    The easy **-readproc** option uses a separate interface. Pending
+    callback-backed MIME bodies cannot be duplicated.
 
     **Errors**
 

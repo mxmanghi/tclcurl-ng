@@ -883,10 +883,13 @@ or cleanup commands are needed in Tcl.</p>
 <code>examples&#47;legacy&#47;httpBufferPost.tcl</code> for additional examples.</p>
 <p><strong>Callback-backed bodies</strong></p>
 <p>Use <strong>&#8216;readproc&#8217;</strong> with a nonempty Tcl command-prefix list to supply a
-part&#8217;s body through Tcl code. See <strong>tclcurl-callbacks(n)</strong> for the complete
-<code>size</code>, <code>read</code>, and <code>seek</code> protocol, tagged results, pause&#47;resume, ownership,
-error handling, and examples. This differs from the easy <strong>-readproc</strong>
-option. Pending callback-backed MIME bodies cannot be duplicated.</p>
+part&#8217;s body through Tcl code. For a simple source, subclass
+<code>::curl::MimeReader</code> and implement <code>read {capacity}</code> to return bytes or
+an empty string at EOF. Register the object with <code>readproc [list $reader]</code>.
+See <strong>tclcurl-callbacks(n)</strong> for optional methods, the direct callback
+protocol, pause&#47;resume, ownership, error handling, and examples.
+The easy <strong>-readproc</strong> option uses a separate interface. Pending
+callback-backed MIME bodies cannot be duplicated.</p>
 <p><strong>Errors</strong></p>
 <p>Configuration raises a Tcl error if the argument is not a valid list of
 option&#47;value pairs, a part option is unknown, a header list is invalid,

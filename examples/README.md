@@ -80,6 +80,33 @@ the request path, and the full request target, including the encoded query
 string. This makes it easy to verify that the parameters were encoded and sent
 as intended.
 
+# Using a TclOO MIME Reader
+
+Run the [MIME reader example](mime_reader.tcl) with the local HTTP server
+running.
+
+```sh
+tclsh examples/mime_reader.tcl
+```
+
+The script posts two parts to `/request-inspect`. Each part has its own
+`ByteReader` instance. The first sends the text `First part`. The second
+sends the five bytes `00 65 6f 66 ff`, including a NUL and the letters
+`eof`. Look for `part.2.body-hex=00656f66ff` in the response.
+
+You can also `source examples/mime_reader.tcl` to load the classes without
+starting a transfer. Both classes inherit from `::curl::MimeReader`,
+which is available through `package require TclCurl`.
+
+- `::mimeExample::ChannelReader` implements only `read {capacity}`. It
+  returns bytes from a blocking binary channel and an empty result at EOF.
+- `::mimeExample::ByteReader` adds `size` and `seek` so TclCurl can report
+  the length and replay the part after a redirect.
+
+Register either object with `readproc [list $reader]`. See the
+[callback manual](../doc/tclcurl-callbacks.n.md) for a minimal subclass
+and options for nonblocking sources.
+
 # Notes
 
 - The examples assume that TclCurl is available to `package require TclCurl`.

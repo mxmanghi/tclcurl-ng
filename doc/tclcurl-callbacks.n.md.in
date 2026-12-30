@@ -10,39 +10,237 @@ volume: TclCurl Callback Transfers
 
 tclcurl-callbacks - Tcl callbacks for supplying transfer and MIME body data
 
-# SYNOPSIS
+# INTRODUCTION
+
+The MIME **readproc** interface lets a Tcl application supply data on
+demand for an individual part of a multipart message. The application
+can start uploading a CSV report, for example, while it is still
+generating rows and the final size is unknown.
+
+The application registers a Tcl command called a **reader** with the
+part's `readproc` attribute. TclCurl calls the reader to ask for the
+length, request the next bytes or reposition the source. The reader
+supplies only the body bytes of its part. Libcurl assembles the message
+and supplies the MIME headers and boundaries.
+
+**Start with one method**
+
+Subclass `::curl::MimeReader` and implement `read {capacity}`. Return up
+to `capacity` bytes, an empty string at end of input, or raise a Tcl error
+if the source fails. The base class handles the callback protocol. A
+blocking binary channel needs only the following code.
 
 ```tcl
-curlHandle configure -httppost [list name field readproc commandPrefix]
-{*}$commandPrefix size
-{*}$commandPrefix read capacity
-{*}$commandPrefix seek offset origin
+package require TclCurl
 
-curlHandle configure -readproc procedureName
-curlHandle pause
-curlHandle resume
+oo::class create ChannelReader {
+    superclass ::curl::MimeReader
+    variable channel
+
+    constructor {ch} {set channel $ch}
+
+    method read {capacity} {
+        return [read $channel $capacity]
+    }
+}
 ```
 
-# DESCRIPTION
+The application passes the object command as the part's `readproc`.
+This example assumes that `channel` is an open blocking binary channel
+and `url` accepts multipart POSTs.
 
-TclCurl can obtain outgoing data from Tcl code instead of a fixed buffer or
-file. There are two distinct interfaces:
+```tcl
+set reader [ChannelReader new $channel]
+set handle [curl::init]
+try {
+    $handle configure -url $url -bodyvar response \
+        -httppost [list name attachment readproc [list $reader]]
+    $handle perform
+} finally {
+    $handle cleanup
+    $reader destroy
+}
+```
 
-- The **readproc** attribute inside **-httppost** supplies one MIME part's body.
-  It uses a command-prefix list and the tagged protocol described below.
-- The easy handle's **-readproc** option supplies upload data through the
-  older, untagged interface described under **EASY READ CALLBACK**.
+The caller still owns the channel. The reader keeps its state in the
+object. A source that knows its length or can rewind can also implement
+`size` or `seek`. See **MIMEREADER METHODS** for these options.
 
-Neither callback directly fills a C buffer. Tcl returns the bytes, and the
-binding copies them into libcurl's buffer and returns their byte count.
-An ASCII `0` and a NUL byte each count as one byte, not end of input.
+**Independent data sources for each part**
+
+Each occurrence of **-httppost** adds a part with its own data source
+to the same message. A part can take text from `contents`, binary data
+from `buffer`, file data from `file` or `filecontent`, or bytes from a
+`readproc` callback. A part can also contain `subparts`, each with its
+own source.
+
+For example, given two readers and a path to a file, one request can
+combine a title, a file and two independent streams.
+
+```tcl
+$handle configure \
+    -httppost [list name title contents "Monthly inventory"] \
+    -httppost [list name notes file $notesPath] \
+    -httppost [list name current readproc [list $currentReader]] \
+    -httppost [list name previous readproc [list $previousReader]]
+```
+
+Each reader reports its own length and end of input. The two readers
+can be instances of the same class with separate channels. A pause or
+abort affects the whole transfer.
+
+The easy handle's **-readproc** option uses a separate interface. Its
+procedure receives only the capacity. See **EASY READ CALLBACK**.
+
+# SYNOPSIS
+
+**1. The application registers a reader for one MIME part**
+
+For a `::curl::MimeReader` subclass, pass the instance as a one-element
+command prefix.
+
+```tcl
+$handle configure -httppost [list name field readproc [list $reader]]
+```
+
+A procedure or other Tcl command can implement the full protocol
+directly. Its command prefix can include fixed arguments.
+
+```tcl
+set commandPrefix [list inventoryReader ::report]
+$handle configure -httppost [list name report readproc $commandPrefix]
+```
+
+**2. TclCurl invokes the reader**
+
+TclCurl asks for the size during configuration and requests bytes or
+a change of position during the transfer. With a `MimeReader` instance,
+the base class calls these methods and translates their results.
+
+```tcl
+$reader size
+$reader read $capacity
+$reader seek $offset $origin
+```
+
+For direct callbacks, the equivalent calls expand the command prefix
+with `{*}`. The command supplies the results described under
+**MIME CALLBACK PROTOCOL**.
+
+```tcl
+{*}$commandPrefix size
+{*}$commandPrefix read $capacity
+{*}$commandPrefix seek $offset $origin
+```
+
+**Transfer control**
+
+```tcl
+$handle pause
+$handle resume
+```
+
+**Easy handle upload callback (separate interface)**
+
+```tcl
+$handle configure -readproc procedureName
+```
+
+# MIMEREADER METHODS
+
+`package require TclCurl` provides the abstract class `::curl::MimeReader`.
+Create an instance of a subclass for each independent source. Register
+only the object name in the prefix so TclCurl can select the adapter.
+
+- **read capacity** is the only method a typical subclass implements.
+  Return bytes directly. Every nonempty result is payload, even a string
+  such as `eof` or `status eof data {}`. Return `""` when the part is
+  exhausted. Encode text before splitting it into byte-sized chunks.
+- **size** defaults to `-1` for an unknown length. Override it to return
+  the total number of source bytes as a nonnegative integer. A length
+  of zero describes an empty part.
+- **seek offset origin** defaults to `2` for an unsupported seek. Return
+  `0` on success or `1` on failure, as with Tcl's `catch`. The signed
+  offset counts bytes from the start (`set`), current position (`cur`)
+  or end (`end`). A redirect may require a rewind with `seek 0 set`.
+
+For example, a reader backed by a seekable channel can implement
+`seek` by translating the origins and returning the result of `catch`.
+
+```tcl
+method seek {offset origin} {
+    set origins [dict create set start cur current end end]
+    return [catch {seek $channel $offset [dict get $origins $origin]}]
+}
+```
+
+**Nonblocking and advanced sources**
+
+An empty channel read can mean that input is temporarily unavailable.
+For these sources, override `readResult {capacity}` to return a full
+`status` and `data` dictionary. This method replaces the default
+translation of `read` for that call. For example, a channel reader can
+check for EOF after an empty read and pause until more input arrives.
+
+```tcl
+method readResult {capacity} {
+    set bytes [my read $capacity]
+    if {[string length $bytes]} {
+        return [dict create status ok data $bytes]
+    }
+    if {[eof $channel]} {
+        return [dict create status eof data {}]
+    }
+    return [dict create status pause data {}]
+}
+```
+
+See **PAUSING AND RESUMING** for how to restart a paused transfer.
 
 # MIME CALLBACK PROTOCOL
 
-Use **'readproc'** followed by a nonempty Tcl command-prefix list as a
-part's body source. TclCurl evaluates the prefix at global scope with
-an operation and its arguments appended. This per-part attribute is
-separate from the easy handle's **-readproc** option.
+The following interface is for direct callbacks. The `MimeReader` base
+class implements it on behalf of its subclasses.
+
+One direct callback implements all three operations. Each call has
+the same structure. The application supplies the command name and any
+fixed arguments. TclCurl appends the operation and its arguments.
+
+```text
+Application supplies          TclCurl appends
+reader ?fixedArg ...?         size
+reader ?fixedArg ...?         read capacity
+reader ?fixedArg ...?         seek offset origin
+```
+
+With no fixed arguments, the procedure signature is
+`proc reader {operation args} { ... }`. The procedure uses `operation`
+to select the action. Tcl collects the remaining arguments in the list
+`args`. The following calls show how Tcl binds the arguments and what
+the reader can return.
+
+```text
+Call from TclCurl   operation  args     Possible results
+reader size         size       {}       {size N} or unknown
+reader read 4096    read       4096     dictionary with status and data
+reader seek 0 set   seek       {0 set}  ok, cantseek, fail
+```
+
+**Passing application state to a direct callback**
+
+The command name and its fixed arguments form a Tcl list called a
+**command prefix**. TclCurl evaluates the completed command at global
+scope. For example, registering `[list reader $source]` adds one
+fixed argument, so the procedure signature becomes
+`proc reader {source operation args} { ... }`. If `$source` is `file3`,
+the call `reader file3 read 4096` binds `source` to `file3`, `operation`
+to `read` and `args` to the one-element list `4096`.
+
+**Operations**
+
+In the calls below, `prefix` stands for the nonempty command prefix
+registered with **readproc**. The reader returns its result to TclCurl,
+which copies any payload into libcurl's buffer and reports its byte count.
 
 - `prefix size` is called during configuration. Return `size N`, where N
   is a nonnegative integer representable by libcurl's `curl_off_t`, or
@@ -50,8 +248,8 @@ separate from the easy handle's **-readproc** option.
   length describes an empty body. Invalid results or Tcl errors fail
   configuration and discard all pending POST data. Do not reset, configure,
   perform, duplicate, or destroy the handle from this callback.
-- `prefix read capacity` is called when libcurl needs input. Return one
-  of the tagged messages listed below.
+- `prefix read capacity` is called when libcurl needs input. The capacity
+  is the maximum byte count for this call. Return the dictionary below.
 - `prefix seek offset origin` moves the input position. Origin is `set`,
   `cur`, or `end`; offset is a signed source-byte offset. Return `ok` after
   positioning the source, `fail` to fail the operation, or `cantseek` if
@@ -60,24 +258,49 @@ separate from the easy handle's **-readproc** option.
   diagnostic. For known-length bodies, successful positions must stay
   between zero and N inclusive.
 
-The **read** operation must return exactly one of these Tcl lists:
+**The read result**
 
-- `data bytes`: a nonempty byte-array payload, no longer than requested.
-- `eof`: end of this part, returning zero bytes to libcurl.
-- `abort`: abort the transfer with `CURLE_ABORTED_BY_CALLBACK` (42).
-- `pause`: suspend reading; resume with the handle's **resume** method.
+Return a Tcl dictionary with exactly two keys, `status` and `data`, in
+either order. Only `status` signals the end of input. TclCurl never
+searches the payload for a marker or calls a separate `eof` operation.
 
-For example, `return [list data $bytes]` sends bytes, whereas `return eof`
-ends the part. Neither a NUL byte nor the character `0` is an EOF marker.
-Unknown tags, incorrect argument counts, empty/oversized data, and Tcl
-errors abort reading. Easy **perform** reports the diagnostic; an
+```text
+status    data                     Meaning
+ok        1 to capacity bytes      Send these bytes
+eof       empty                    End this part
+pause     empty                    Wait for the application to resume
+abort     empty                    Abort the transfer with error 42
+```
+
+Return `[dict create status ok data $bytes]` for every nonempty chunk,
+including the last one. Keep track of the next unsent byte between calls.
+If TclCurl asks again after the last chunk, return
+`[dict create status eof data {}]`. For a known length, libcurl may
+stop requesting data as soon as it has received the declared byte count.
+
+For example, the following results send the three letters `eof` and
+then end the part on the next read.
+
+```tcl
+dict create status ok  data eof
+dict create status eof data {}
+```
+
+Direct callbacks using the earlier tagged lists must change their results.
+For example, replace `return [list data $bytes]` with
+`return [dict create status ok data $bytes]` and `return eof` with
+`return [dict create status eof data {}]`. An empty result is invalid.
+
+TclCurl aborts the transfer if the result is malformed, the status is
+unknown, the payload violates the size limits, or the reader raises a Tcl
+error. An explicit `abort` yields `CURLE_ABORTED_BY_CALLBACK` (42).
+Easy **perform** reports the diagnostic; an
 **-errorbuffer** also receives it. Multi transfers retain their numeric
 completion code; retrieving it with multi **getinfo** publishes the
 diagnostic through **-errorbuffer**.
 
 Unknown-length bodies may use HTTP chunked transfer. For declared lengths,
-early EOF or excess data aborts reading with a diagnostic. Libcurl need
-not request another read after N bytes have been supplied. A known source
+early EOF or excess data aborts reading with a diagnostic. A known source
 length does not guarantee a known encoded length (for example with
 quoted-printable). Paused easy transfers require an application mechanism
 to resume; the multi interface allows resuming between **perform** calls.
@@ -94,8 +317,8 @@ cloning is not yet supported.
 
 # PAUSING AND RESUMING
 
-Returning `pause` from a MIME reader consumes no data. Retain the current
-input position and return data from that same position when called again.
+Return `[dict create status pause data {}]` to suspend reading. Retain the
+current input position and resume from that position on the next call.
 Once input is ready, call:
 
 ```tcl
@@ -118,9 +341,9 @@ handle operations from callbacks. A callback error must not be used as an
 EOF indication: it fails configuration or aborts the transfer.
 
 The binding releases its retained prefix when a part is replaced or its MIME
-tree is discarded. The application must close its channels and release its
-own state. Reset, transfer completion, and cleanup do not invoke a Tcl
-resource-cleanup callback.
+tree is discarded. Keep a reader object alive until then. The application
+must close its channels and release its own state. Reset, transfer
+completion and cleanup do not invoke a Tcl resource-cleanup callback.
 
 For declared lengths, provide exactly the stated number of source bytes.
 Do not confuse a part's length with the complete multipart request length,
@@ -128,9 +351,177 @@ which includes headers and boundaries. Data must remain reproducible when
 redirects or authentication require a rewind. A nonseekable producer can
 return `cantseek`; this does not guarantee that replay will succeed.
 
+# EXAMPLE: READING THREE BYTES
+
+This direct callback sends the three ASCII bytes `ABC`. The global variable
+`::remaining` keeps track of the bytes still to send between calls.
+
+```tcl
+proc readLetters {operation args} {
+    switch -- $operation {
+        size {return {size 3}}
+        read {
+            if {$::remaining eq ""} {
+                return [dict create status eof data {}]
+            }
+            lassign $args capacity
+            set bytes [string range $::remaining 0 [expr {$capacity - 1}]]
+            set ::remaining [string range $::remaining $capacity end]
+            return [dict create status ok data $bytes]
+        }
+        seek {return cantseek}
+    }
+}
+```
+
+Try the reader in a Tcl shell before making a transfer. Here each read
+requests at most two bytes. Only the value of the `data` key goes
+into the MIME part.
+
+```tcl
+set ::remaining ABC
+readLetters size       ;# returns "size 3"
+readLetters read 2     ;# returns "status ok data AB"
+readLetters read 2     ;# returns "status ok data C"
+readLetters read 2     ;# returns "status eof data {}"
+```
+
+To upload the part, set `url` to an endpoint that accepts multipart POSTs.
+Reset the reader and give TclCurl its command name. TclCurl chooses the
+read capacity and may stop after three bytes without asking for EOF.
+
+```tcl
+package require TclCurl
+set ::remaining ABC
+set handle [curl::init]
+try {
+    $handle configure -url $url -bodyvar response \
+        -httppost [list name letters readproc readLetters]
+    $handle perform
+} finally {
+    $handle cleanup
+    unset ::remaining
+}
+```
+
+For a fixed value, `[list name letters contents ABC]` is simpler. A reader
+becomes useful when the application produces the bytes as they are needed.
+
+# EXAMPLE: A TCLOO READER
+
+The file `examples/mime_reader.tcl` defines two subclasses of
+`::curl::MimeReader`. The channel reader implements only `read`. The
+byte reader also implements `size` and `seek`. Try it from the root of
+the source tree.
+
+```tcl
+source examples/mime_reader.tcl
+set reader [::mimeExample::ByteReader new ABC]
+try {
+    $reader size          ;# returns 3
+    $reader read 2        ;# returns AB
+    $reader seek 0 set    ;# returns 0
+    $reader read 3        ;# returns ABC
+    $reader read 1        ;# returns ""
+} finally {
+    $reader destroy
+}
+```
+
+For an upload, pass the object command as the part's reader. The following
+example assumes that the classes are loaded and `url` is set.
+
+```tcl
+package require TclCurl
+set handle [curl::init]
+set reader [::mimeExample::ByteReader new ABC]
+try {
+    $handle configure -url $url -bodyvar response \
+        -httppost [list name letters readproc [list $reader]]
+    $handle perform
+} finally {
+    $handle cleanup
+    $reader destroy
+}
+```
+
+TclCurl retains the command prefix. The application owns the object and
+must keep it alive as long as the part can be read or rewound. The
+standalone example uses two instances to supply two parts independently.
+
+# EXAMPLE: GENERATING A CSV REPORT
+
+This reader generates `inventory.csv` from the names and sizes of files
+in the current directory. It keeps the input paths in memory and encodes
+one row at a time. Returning `unknown` for `size` lets it start sending
+the header before it has looked up any file sizes.
+
+This direct callback takes the name of a Tcl array as a fixed argument.
+Each part can use its own array. The reader uses `upvar #0` to access that
+array as `state` and saves any unsent bytes in `state(pending)`.
+
+```tcl
+proc inventoryReader {arrayName operation args} {
+    upvar #0 $arrayName state
+    switch -- $operation {
+        size {return unknown}
+        seek {return cantseek}
+        read {
+            lassign $args capacity
+            if {$state(pending) eq ""} {
+                if {$state(index) == [llength $state(paths)]} {
+                    return [dict create status eof data {}]
+                }
+                set path [lindex $state(paths) $state(index)]
+                incr state(index)
+                set name [string map [list {"} {""}] [file tail $path]]
+                set row [format {"%s",%d} $name [file size $path]]
+                set state(pending) [encoding convertto utf-8 "$row\r\n"]
+            }
+            set last [expr {$capacity - 1}]
+            set bytes [string range $state(pending) 0 $last]
+            set state(pending) [string range $state(pending) $capacity end]
+            return [dict create status ok data $bytes]
+        }
+    }
+}
+```
+
+Encoding each row before splitting it makes the capacity a byte limit
+even for non-ASCII names. A short read is valid. TclCurl asks again
+until the reader returns status `eof`.
+
+```tcl
+package require TclCurl
+set ::report(paths) [glob -nocomplain -types f *]
+set ::report(index) 0
+set ::report(pending) "name,bytes\r\n"
+set commandPrefix [list inventoryReader ::report]
+
+set handle [curl::init]
+try {
+    $handle configure -url $url -bodyvar response \
+        -httppost [list name report filename inventory.csv \
+            contenttype text/csv readproc $commandPrefix]
+    $handle perform
+} finally {
+    $handle cleanup
+    unset ::report
+}
+```
+
+For example, when TclCurl requests 1024 bytes, it calls
+`inventoryReader ::report read 1024`. The first call returns just the
+header. The next call generates the first file's row, if there is one.
+
 # EXAMPLE: A SEEKABLE FILE SOURCE
 
-This command prefix uses a binary Tcl channel. Its size operation obtains
+The CSV reader returns `cantseek`. If a redirect requires a replay,
+TclCurl may need to rewind the part. For an ordinary file upload, use
+`[list name attachment file $path]`. The example below shows how to
+implement seeking when the application manages the channel itself.
+
+The reader uses a binary Tcl channel. Its size operation obtains
 the full length without changing the current position; its seek operation
 maps the protocol origins to Tcl's channel origins.
 
@@ -147,10 +538,13 @@ proc mimeFileSource {channel operation args} {
         read {
             lassign $args capacity
             set bytes [read $channel $capacity]
-            if {[string length $bytes] == 0} {
-                return eof
+            if {[string length $bytes]} {
+                return [dict create status ok data $bytes]
             }
-            return [list data $bytes]
+            if {[eof $channel]} {
+                return [dict create status eof data {}]
+            }
+            return [dict create status pause data {}]
         }
         seek {
             lassign $args offset origin
@@ -181,14 +575,16 @@ proc uploadWithCallback {url path} {
 ```
 
 This example assumes a seekable file whose contents remain stable throughout
-the transfer. For nonblocking channels, an empty read need not mean EOF;
-check channel state and arrange pause/resume instead.
+the transfer. The reader checks Tcl's `eof $channel` after an empty
+channel read. A nonblocking channel can temporarily have no bytes
+available. In that case the reader returns status `pause`. The application
+must resume the transfer when the channel becomes readable.
 
 # EASY READ CALLBACK
 
 The easy handle's **-readproc** option predates the MIME protocol. TclCurl
 calls the named procedure with one argument: the maximum number of bytes
-requested. Return the bytes themselves, not their length or a tagged list.
+requested. Return the bytes directly.
 Return an empty byte sequence to indicate EOF; a Tcl error aborts reading.
 
 ```tcl
@@ -203,10 +599,10 @@ Never return more bytes than requested. If an upload length was configured,
 ending input early may leave the server waiting for missing bytes. TFTP
 uploads require full requested blocks except for the final block.
 
-The easy **-readproc** interface does not use the MIME `size`, `read`, or
-`seek` operations and does not interpret `{pause}` or `{abort}` as control
-messages. See **TclCurl(n)** for upload configuration and the other callback
-options, including **-writeproc**, **-progressproc**, and **-command**.
+The easy **-readproc** interface has no `size`, `read` or `seek` operations.
+It treats a dictionary as payload bytes. See **TclCurl(n)** for upload
+configuration and the other callback options, including **-writeproc**,
+**-progressproc**, and **-command**.
 
 # SEE ALSO
 

@@ -14,6 +14,61 @@
 
 namespace eval curl {
 
+# A subclass only has to supply bytes. Keep the MIME protocol translation
+# separate so even a payload that looks like a control result is sent intact.
+if {![info object isa class ::curl::MimeReader]} {
+    oo::class create ::curl::MimeReader {
+        method read {capacity} {
+            error "a MimeReader subclass must implement read"
+        }
+
+        method size {} {return -1}
+        method seek {offset origin} {return 2}
+
+        # A nonblocking source may override this method to signal pause.
+        method readResult {capacity} {
+            set bytes [my read $capacity]
+            if {[string length $bytes] == 0} {
+                return [dict create status eof data {}]
+            }
+            return [dict create status ok data $bytes]
+        }
+
+        method callback {operation args} {
+            switch -- $operation {
+                size {
+                    set length [my size]
+                    if {$length eq "-1"} {return unknown}
+                    return [list size $length]
+                }
+                read {
+                    return [my readResult {*}$args]
+                }
+                seek {
+                    switch -- [my seek {*}$args] {
+                        0 {return ok}
+                        1 {return fail}
+                        2 {return cantseek}
+                        default {error "MimeReader seek must return 0, 1 or 2"}
+                    }
+                }
+                default {error "unknown MIME reader operation: $operation"}
+            }
+        }
+    }
+    oo::objdefine ::curl::MimeReader unexport new create
+}
+
+# Called once at registration for a one-word prefix. Resolve the object
+# at global scope, just as TclCurl does when invoking the saved prefix.
+proc ::curl::mimeReaderPrefix {prefix} {
+    set command [lindex $prefix 0]
+    if {[info object isa typeof ::$command ::curl::MimeReader]} {
+        return [list $command callback]
+    }
+    return $prefix
+}
+
 ################################################################################
 # configure
 #    Invokes the 'curl-config' script to be able to know what features have

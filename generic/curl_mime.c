@@ -50,6 +50,7 @@ const static char* curlFormTable[] = {
 typedef struct {
     struct curlObjData *owner;
     Tcl_Obj *prefix;
+    Tcl_Obj *statusKey, *dataKey;
     curl_off_t length;
     curl_off_t position;
 } TclCurlMimeReader;
@@ -59,6 +60,8 @@ TclCurl_MimeReaderFree(void *arg)
 {
     TclCurlMimeReader *reader = arg;
     Tcl_DecrRefCount(reader->prefix);
+    Tcl_DecrRefCount(reader->statusKey);
+    Tcl_DecrRefCount(reader->dataKey);
     Tcl_Free((char *)reader);
 }
 
@@ -75,8 +78,31 @@ TclCurl_MimeSaveError(TclCurlMimeReader *reader)
     }
 }
 
-/* Size discovery runs during configuration, before MIMEPOST is attached.
- * Guard against reset/configure/cleanup reentry from application Tcl code. */
+/* Adapt MimeReader instances once. Ordinary command prefixes and users
+ * loading only the shared library retain the direct callback protocol. */
+static int
+TclCurl_MimeAdaptPrefix(TclCurlMimeReader *reader)
+{
+    Tcl_Interp *interp = reader->owner->interp;
+    const char *adapter = "::curl::mimeReaderPrefix";
+    Tcl_Obj *objv[2], *prefix;
+    int code;
+
+    if (!Tcl_FindCommand(interp,adapter,NULL,TCL_GLOBAL_ONLY)) return TCL_OK;
+    objv[0] = Tcl_NewStringObj(adapter,-1);
+    objv[1] = reader->prefix;
+    Tcl_IncrRefCount(objv[0]);
+    code = Tcl_EvalObjv(interp,2,objv,TCL_EVAL_GLOBAL);
+    Tcl_DecrRefCount(objv[0]);
+    if (code != TCL_OK) return TCL_ERROR;
+    prefix = Tcl_GetObjResult(interp);
+    Tcl_IncrRefCount(prefix);
+    Tcl_DecrRefCount(reader->prefix);
+    reader->prefix = prefix;
+    Tcl_ResetResult(interp);
+    return TCL_OK;
+}
+
 static int
 TclCurl_MimeSize(TclCurlMimeReader *reader)
 {
@@ -85,12 +111,9 @@ TclCurl_MimeSize(TclCurlMimeReader *reader)
     Tcl_Size count;
     Tcl_WideInt length;
     int code;
-    TclCurlHandleState savedState = reader->owner->state;
     Tcl_IncrRefCount(command);
     Tcl_ListObjAppendElement(interp,command,Tcl_NewStringObj("size",-1));
-    reader->owner->state = TCLCURL_PREPARING;
     code = Tcl_EvalObjEx(interp,command,TCL_EVAL_GLOBAL);
-    reader->owner->state = savedState;
     Tcl_DecrRefCount(command);
     if (code != TCL_OK) return TCL_ERROR;
     if (Tcl_ListObjGetElements(interp,Tcl_GetObjResult(interp),&count,&items) != TCL_OK)
@@ -168,11 +191,11 @@ TclCurl_MimeRead(char *buffer, size_t size, size_t count, void *arg)
 {
     TclCurlMimeReader *reader = arg;
     Tcl_Interp *interp = reader->owner->interp;
-    Tcl_Obj *command, *result, **items;
-    Tcl_Size length, bytesLength, tagLength;
+    Tcl_Obj *command, *result, *statusObj, *payload;
+    Tcl_Size keyCount, bytesLength, statusLength;
     size_t capacity, bytes;
     unsigned char *data;
-    const char *tag;
+    const char *status;
     size_t answer = CURL_READFUNC_ABORT;
 
     if (size && count > (size_t)-1 / size) return CURL_READFUNC_ABORT;
@@ -194,12 +217,16 @@ TclCurl_MimeRead(char *buffer, size_t size, size_t count, void *arg)
     }
     Tcl_DecrRefCount(command);
     result = Tcl_GetObjResult(interp);
-    if (Tcl_ListObjGetElements(interp,result,&length,&items) != TCL_OK) goto error;
-    if (length < 1) goto malformed;
-    tag = Tcl_GetStringFromObj(items[0],&tagLength);
-    if ((size_t)tagLength != strlen(tag)) goto malformed;
-    if (length == 2 && !strcmp(tag,"data")) {
-        data = Tcl_GetByteArrayFromObj(items[1],&bytesLength);
+    if (Tcl_DictObjSize(interp,result,&keyCount) != TCL_OK) goto error;
+    if (keyCount != 2) goto malformed;
+    if (Tcl_DictObjGet(interp,result,reader->statusKey,&statusObj) != TCL_OK ||
+        Tcl_DictObjGet(interp,result,reader->dataKey,&payload) != TCL_OK) goto error;
+    if (!statusObj || !payload) goto malformed;
+
+    status = Tcl_GetStringFromObj(statusObj,&statusLength);
+    if ((size_t)statusLength != strlen(status)) goto malformed;
+    if (!strcmp(status,"ok")) {
+        data = Tcl_GetByteArrayFromObj(payload,&bytesLength);
         if (!TclCurl_TclSize2SizeT(bytesLength,&bytes) || !bytes || bytes > capacity) {
             Tcl_SetObjResult(interp,Tcl_NewStringObj(
                 "MIME readproc data must contain 1 to the requested number of bytes",-1));
@@ -212,25 +239,31 @@ TclCurl_MimeRead(char *buffer, size_t size, size_t count, void *arg)
         if (reader->length >= 0) reader->position += (curl_off_t)bytes;
         memcpy(buffer,data,bytes);
         answer = bytes;
-    } else if (length == 1 && !strcmp(tag,"eof")) {
+    } else if (Tcl_GetCharLength(payload) != 0) {
+        Tcl_SetObjResult(interp,Tcl_NewStringObj(
+            "MIME readproc data must be empty unless status is ok",-1));
+        goto error;
+    } else if (!strcmp(status,"eof")) {
         if (reader->length >= 0 && reader->position != reader->length) {
             Tcl_SetObjResult(interp,Tcl_NewStringObj("MIME read callback reached EOF before declared body length",-1));
             goto error;
         }
         answer = 0;
-    } else if (length == 1 && !strcmp(tag,"pause")) {
+    } else if (!strcmp(status,"pause")) {
         answer = CURL_READFUNC_PAUSE;
-    } else if (length == 1 && !strcmp(tag,"abort")) {
+    } else if (!strcmp(status,"abort")) {
         answer = CURL_READFUNC_ABORT;
     } else {
-        goto malformed;
+        Tcl_SetObjResult(interp,Tcl_NewStringObj(
+            "MIME readproc status must be ok, eof, pause, or abort",-1));
+        goto error;
     }
     Tcl_ResetResult(interp);
     return answer;
 
 malformed:
     Tcl_SetObjResult(interp,Tcl_NewStringObj(
-        "MIME readproc must return {data bytes}, {eof}, {abort}, or {pause}",-1));
+        "MIME readproc must return a dictionary with exactly the keys status and data",-1));
 error:
     TclCurl_MimeSaveError(reader);
     return CURL_READFUNC_ABORT;
@@ -548,6 +581,8 @@ TclCurl_MimeAddPart(Tcl_Interp* interp, struct curlObjData* owner, curl_mime* mi
                 Tcl_Size count;
                 TclCurlMimeReader *reader;
                 Tcl_Obj *prefix = httpPostData[++arg_p];
+                TclCurlHandleState savedState = owner->state;
+                int code;
                 if (Tcl_ListObjLength(interp,prefix,&count) != TCL_OK) goto error;
                 if (!count) {
                     Tcl_SetObjResult(interp,Tcl_NewStringObj("MIME readproc command prefix must not be empty",-1));
@@ -557,8 +592,19 @@ TclCurl_MimeAddPart(Tcl_Interp* interp, struct curlObjData* owner, curl_mime* mi
                 reader->owner = owner;
                 reader->prefix = Tcl_DuplicateObj(prefix);
                 Tcl_IncrRefCount(reader->prefix);
+                /* Reuse the dictionary keys for every read of this part. */
+                reader->statusKey = Tcl_NewStringObj("status",-1);
+                reader->dataKey = Tcl_NewStringObj("data",-1);
+                Tcl_IncrRefCount(reader->statusKey);
+                Tcl_IncrRefCount(reader->dataKey);
                 reader->position = 0;
-                if (TclCurl_MimeSize(reader) != TCL_OK) {
+                /* Both steps can run Tcl code before MIMEPOST is attached.
+                 * Guard against reset/configure/cleanup reentry. */
+                owner->state = TCLCURL_PREPARING;
+                code = count == 1 ? TclCurl_MimeAdaptPrefix(reader) : TCL_OK;
+                if (code == TCL_OK) code = TclCurl_MimeSize(reader);
+                owner->state = savedState;
+                if (code != TCL_OK) {
                     TclCurl_MimeReaderFree(reader);
                     goto error;
                 }

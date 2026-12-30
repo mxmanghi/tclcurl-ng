@@ -915,10 +915,13 @@ See \f(CRexamples/legacy/httpPost.tcl\fR and
 \fBCallback-backed bodies\fR
 .IP
 Use \fB\(oqreadproc\(cq\fR with a nonempty Tcl command-prefix list to supply a
-part\(cqs body through Tcl code. See \fBtclcurl-callbacks(n)\fR for the complete
-\f(CRsize\fR, \f(CRread\fR, and \f(CRseek\fR protocol, tagged results, pause/resume, ownership,
-error handling, and examples. This differs from the easy \fB-readproc\fR
-option. Pending callback-backed MIME bodies cannot be duplicated.
+part\(cqs body through Tcl code. For a simple source, subclass
+\f(CR::curl::MimeReader\fR and implement \f(CRread {capacity}\fR to return bytes or
+an empty string at EOF. Register the object with \f(CRreadproc [list $reader]\fR.
+See \fBtclcurl-callbacks(n)\fR for optional methods, the direct callback
+protocol, pause/resume, ownership, error handling, and examples.
+The easy \fB-readproc\fR option uses a separate interface. Pending
+callback-backed MIME bodies cannot be duplicated.
 .IP
 \fBErrors\fR
 .IP
