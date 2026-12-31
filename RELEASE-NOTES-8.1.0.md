@@ -113,7 +113,7 @@ The existing easy option **`-readproc`** still receives a byte limit and
 returns raw bytes, with an empty result indicating EOF. The three-operation
 protocol applies only to the **`readproc`** attribute inside a MIME part.
 
-See the [callback manual](doc/tclcurl-callbacks.n.md) and
+See the [callback manual](doc/tclcurl_callback.n.md) and
 [runnable reader example](examples/mime_reader.tcl) for channel and
 seekable byte-array implementations.
 

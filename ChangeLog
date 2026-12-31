@@ -1,10 +1,13 @@
 2026-12-31 Massimo Manghi <massimo.manghi@rivetweb.org>
+	* VERSION: Release as tclcurl-ng 8.1.0
 	* generic/tclcurl.tcl:
 	* generic/curl_mime.c: Now implementing a data source callback protocol
 	that implements methods read,size,seek that can be implemented with
 	regular Tcl procedures or subclassing the abstract ::tclcurl::MimeReader
 	class
-	* doc/tclcurl-callbacks.n.md.in: improve documentation
+	* doc/tclcurl_callback.n.md.in: improve documentation
+	* doc/tclcurl_asymchio.n.md.in: add documentation for the new asynchronous
+	handling of multi controlled transfers
 
 2026-12-28 Massimo Manghi <massimo.manghi@rivetweb.org>
 	* generic/multi_asynch_io.[ch]: Add new asynchronous handling of multi
@@ -19,7 +22,7 @@
 	Add substitution of CURRENT_DATE that can be handy
 
 2026-12-21 Massimo Manghi <massimo.manghi@rivetweb.org>
-	* doc/tclcurl-callbacks.n.md.in: Add manual page to explain callback supported
+	* doc/tclcurl_callback.n.md.in: Add manual page to explain callback supported
 	transfers
 	* generic/multi.c,generic/tclcurl.c: Fundamentally revising handler lifecycle
 	in order to have fine control over internal buffers and state. Add mime data

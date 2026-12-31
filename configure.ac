@@ -418,7 +418,7 @@ CURL_ENABLE_DEPRECATED_CODE
 
 # Generate current date to replace the macro symbol CURRENT_DATE in files
 
-CURRENT_DATE=$(LC_ALL=C date '%d %b %Y')
+CURRENT_DATE=$(LC_ALL=C date '+%d %b %Y')
 AC_SUBST([CURRENT_DATE])
 
 #--------------------------------------------------------------------
@@ -427,5 +427,5 @@ AC_SUBST([CURRENT_DATE])
 # which require substituting th AC variables in.  Include these here.
 #--------------------------------------------------------------------
 
-AC_CONFIG_FILES([Makefile pkgIndex.tcl tests/tcl_conf.tcl doc/tclcurl.n.md doc/tclcurl_share.n.md doc/tclcurl_multi.n.md doc/tclcurl_multi_asynchio.n.md doc/tclcurl-callbacks.n.md])
+AC_CONFIG_FILES([Makefile pkgIndex.tcl tests/tcl_conf.tcl doc/tclcurl.n.md doc/tclcurl_share.n.md doc/tclcurl_multi.n.md doc/tclcurl_multi_asynchio.n.md doc/tclcurl_callback.n.md])
 AC_OUTPUT

@@ -183,7 +183,7 @@ which is available through `package require TclCurl 8.1`.
 
 Register either object with `readproc [list $reader]`. TclCurl calls the
 inherited `size`, `read` and `seek` methods directly. See the
-[callback manual](../doc/tclcurl-callbacks.n.md) for a minimal subclass
+[callback manual](../doc/tclcurl_callback.n.md) for a minimal subclass
 and options for nonblocking sources.
 
 # Notes
