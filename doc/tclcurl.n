@@ -187,7 +187,7 @@ File in which the transferred data will be saved.
 Sets a Tcl procedure called with the maximum number of bytes to supply
 for an upload. Return the bytes themselves, or an empty byte sequence for
 EOF. This is the untagged easy callback, not the MIME part protocol.
-See \fBtclcurl-callbacks(n)\fR for the contract and examples.
+See \fBtclcurl_callback(n)\fR for the contract and examples.
 .TP 3
 \fB-infile\fR
 File from which the data will be transferred.
@@ -929,7 +929,7 @@ it and implement \f(CRreadBytes {num_bytes}\fR to return bytes or an empty
 string at EOF. Register the object with \f(CRreadproc [list $reader]\fR.
 The base class implements the same \f(CRsize\fR, \f(CRread\fR and \f(CRseek\fR protocol
 that any other Tcl command can implement directly.
-See \fBtclcurl-callbacks(n)\fR for optional methods, the direct callback
+See \fBtclcurl_callback(n)\fR for optional methods, the direct callback
 protocol, pause/resume, ownership, error handling, and examples.
 The easy \fB-readproc\fR option uses a separate interface. Pending
 callback-backed MIME bodies cannot be duplicated.

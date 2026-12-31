@@ -406,5 +406,5 @@ events. See the **BLOCKING** section of **tclcurl\_multi(n)**.
 
 # SEE ALSO
 
-tclcurl\_multi(n), tclcurl(n), tclcurl-callbacks(n), after(n), vwait(n),
+tclcurl\_multi(n), tclcurl(n), tclcurl\_callback(n), after(n), vwait(n),
 Tcl\_CreateFileHandler(3), curl\_multi\_socket\_action(3)

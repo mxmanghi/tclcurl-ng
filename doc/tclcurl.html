@@ -163,7 +163,7 @@ An empty list restores the multi handle&#8217;s default. See
 <p>Sets a Tcl procedure called with the maximum number of bytes to supply
 for an upload. Return the bytes themselves, or an empty byte sequence for
 EOF. This is the untagged easy callback, not the MIME part protocol.
-See <strong>tclcurl-callbacks(n)</strong> for the contract and examples.</p>
+See <strong>tclcurl_callback(n)</strong> for the contract and examples.</p>
 </dd>
 <dt><strong>-infile</strong></dt>
 <dd>
@@ -898,7 +898,7 @@ it and implement <code>readBytes {num_bytes}</code> to return bytes or an empty
 string at EOF. Register the object with <code>readproc [list $reader]</code>.
 The base class implements the same <code>size</code>, <code>read</code> and <code>seek</code> protocol
 that any other Tcl command can implement directly.
-See <strong>tclcurl-callbacks(n)</strong> for optional methods, the direct callback
+See <strong>tclcurl_callback(n)</strong> for optional methods, the direct callback
 protocol, pause&#47;resume, ownership, error handling, and examples.
 The easy <strong>-readproc</strong> option uses a separate interface. Pending
 callback-backed MIME bodies cannot be duplicated.</p>

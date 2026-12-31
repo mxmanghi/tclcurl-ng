@@ -193,7 +193,7 @@ default with **curlHandle reset**.
 :   Sets a Tcl procedure called with the maximum number of bytes to supply
     for an upload. Return the bytes themselves, or an empty byte sequence for
     EOF. This is the untagged easy callback, not the MIME part protocol.
-    See **tclcurl-callbacks(n)** for the contract and examples.
+    See **tclcurl\_callback(n)** for the contract and examples.
 
 **-infile**
 :   File from which the data will be transferred.
@@ -927,7 +927,7 @@ default with **curlHandle reset**.
     string at EOF. Register the object with `readproc [list $reader]`.
     The base class implements the same `size`, `read` and `seek` protocol
     that any other Tcl command can implement directly.
-    See **tclcurl-callbacks(n)** for optional methods, the direct callback
+    See **tclcurl\_callback(n)** for optional methods, the direct callback
     protocol, pause/resume, ownership, error handling, and examples.
     The easy **-readproc** option uses a separate interface. Pending
     callback-backed MIME bodies cannot be duplicated.

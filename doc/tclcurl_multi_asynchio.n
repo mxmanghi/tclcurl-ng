@@ -501,5 +501,5 @@ operations, including local file transfers, can still delay other
 events. See the \fBBLOCKING\fR section of \fBtclcurl_multi(n)\fR.
 .SH SEE ALSO
 .LP
-tclcurl_multi(n), tclcurl(n), tclcurl-callbacks(n), after(n), vwait(n),
+tclcurl_multi(n), tclcurl(n), tclcurl_callback(n), after(n), vwait(n),
 Tcl_CreateFileHandler(3), curl_multi_socket_action(3)
