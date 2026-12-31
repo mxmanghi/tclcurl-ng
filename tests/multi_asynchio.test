@@ -8,8 +8,7 @@ namespace eval ::asynchio {
     variable url "file://[file normalize [info script]]"
 }
 
-# Until completion callbacks are implemented, inspect the existing message
-# queue. The deadline bounds the test even if the driver loses a wakeup.
+# With no completion prefix the script still owns the message queue.
 proc ::asynchio::waitForResult {multi} {
     set limit [expr {[clock milliseconds] + 4000}]
     while {[clock milliseconds] < $limit} {
@@ -110,5 +109,163 @@ test asynchio-2.3 {deleting the multi from a live socket callback releases its e
     if {[llength [info commands $m]]} {$m cleanup}
     $h cleanup
 } -result {1 {} 0}
+
+proc ::asynchio::waitForCallbacks {} {
+    variable finished
+    set guard [after 5000 {set ::asynchio::finished timeout}]
+    try {
+        vwait ::asynchio::finished
+        if {$finished eq "timeout"} {error "missing completion callback"}
+    } finally {
+        after cancel $guard
+        unset -nocomplain finished
+    }
+}
+
+proc ::asynchio::reissue {tag multi easy result} {
+    variable calls
+    lappend calls [list $tag $multi $easy [expr {$result == 0}] [catch {$multi getinfo}]]
+    $multi removehandle $easy
+    if {[llength $calls] == 1} {
+        # Clear the easy override and inherit the multi prefix on the retry.
+        $easy configure -completionproc {} -url "file:///nonexistent/[pid]/missing"
+        $multi addhandle $easy
+    } else {
+        $easy cleanup
+        $multi cleanup
+        set ::asynchio::finished 1
+    }
+}
+
+test asynchio-3.1 {per-easy prefix, reuse, error result and cleanup from completion} \
+        -constraints unix -body {
+    set ::asynchio::calls {}
+    set m [curl::multiinit]
+    $m configure -eventloop 1 -completionproc [list ::asynchio::reissue default]
+    set original [curl::init]
+    $original configure -url $::asynchio::url -bodyvar ::asynchio::body \
+        -completionproc [list ::asynchio::reissue {first request}]
+    set h [$original duphandle]
+    $original cleanup
+    $m addhandle $h
+    set deferred [expr {![llength $::asynchio::calls]}]
+    ::asynchio::waitForCallbacks
+    update
+    list $deferred [expr {$::asynchio::calls eq [list \
+        [list {first request} $m $h 1 1] [list default $m $h 0 1]]}] \
+        [info commands $h] [info commands $m]
+} -cleanup {
+    if {[info commands $m] ne {}} {$m cleanup}
+    if {[info commands $h] ne {}} {$h cleanup}
+} -result {1 1 {} {}}
+
+test asynchio-3.2 {completion delivery has one consumer and validates prefixes} \
+        -constraints unix -body {
+    set m [curl::multiinit]
+    set h [curl::init]
+    set other [curl::init]
+    $m configure -eventloop 1
+    $h configure -url $::asynchio::url -completionproc {error unexpected}
+    $other configure -url $::asynchio::url
+    set invalid [catch {$h configure -completionproc "\{"}]
+    $m addhandle $h
+    set guards [list [catch {$m addhandle $other}] [catch {$m getinfo}] \
+        [catch {$m configure -completionproc other}]]
+    $m removehandle $h
+    $m addhandle $other
+    set mixed [catch {$m addhandle $h}]
+    list $invalid $guards $mixed [$m getinfo]
+} -cleanup {
+    $m cleanup
+    $h cleanup
+    $other cleanup
+} -result {1 {1 1 1} 1 {{} 0 0 0}}
+
+proc ::asynchio::streamProgress {easy id dltotal dlnow ultotal ulnow} {
+    variable progress
+    set progress($easy) [list $id $dltotal $dlnow]
+}
+
+proc ::asynchio::streamDone {id multi easy result} {
+    variable completions
+    lappend completions($easy) [list $id $result [$easy getinfo responsecode]]
+    $multi removehandle $easy
+    if {[incr ::asynchio::pending -1] == 0} {set ::asynchio::finished 1}
+}
+
+test asynchio-3.3 {three labelled streams, twenty records and one completion each} \
+        -constraints {unix tclwire_server} -body {
+    set m [curl::multiinit]
+    $m configure -eventloop 1
+    set labels {}
+    foreach id {{red team} {blue + green} {black & white}} {
+        set h [curl::init]
+        dict set labels $h $id
+        set ::asynchio::stream($h) {}
+        set url [::tclcurl::test::server::base_url multi-stream]
+        $h configure -url "$url?id=[curl::escape $id]" -noprogress 0 -timeoutms 4000 \
+            -progressproc [list ::asynchio::streamProgress $h $id] \
+            -writeproc [list append ::asynchio::stream($h)] \
+            -completionproc [list ::asynchio::streamDone $id]
+        $m addhandle $h
+    }
+    set ::asynchio::pending [dict size $labels]
+    ::asynchio::waitForCallbacks
+    update
+    dict for {h id} $labels {
+        if {$::asynchio::completions($h) ne [list [list $id 0 200]]} {
+            error "unexpected completion for $h"
+        }
+        if {$::asynchio::progress($h) ne [list $id 0 [string length $::asynchio::stream($h)]]} {
+            error "unexpected progress for $h"
+        }
+        set payload {}
+        set n 0
+        foreach line [split [string trimright $::asynchio::stream($h) "\n"] "\n"] {
+            set prefix [format "id=%s part=%02d/20 data=" $id [incr n]]
+            if {[string first $prefix $line] != 0} {error "wrong record: $line"}
+            append payload [string range $line [string length $prefix] end]
+        }
+        if {$n != 20 || $payload ne [::tclcurl::test::negotiation_payload]} {
+            error "bad stream for $id"
+        }
+    }
+    set ::asynchio::pending
+} -cleanup {
+    $m cleanup
+    foreach h [dict keys $labels] {$h cleanup}
+    unset -nocomplain ::asynchio::completions ::asynchio::stream ::asynchio::progress
+} -result 0
+
+test asynchio-3.4 {only the sized download reports a total for the same payload} \
+        -constraints {unix http_server} -body {
+    set m [curl::multiinit]
+    $m configure -eventloop 1 -completionproc [list ::asynchio::streamDone shared]
+    set handles {}
+    foreach route {slow-chunked-data slow-sized-data} {
+        set h [curl::init]
+        lappend handles $h
+        set ::asynchio::stream($h) {}
+        $h configure -url [::tclcurl::test::server::base_url $route] \
+            -progressproc [list ::asynchio::streamProgress $h $route] -noprogress 0 \
+            -writeproc [list append ::asynchio::stream($h)] -timeoutms 4000
+        $m addhandle $h
+    }
+    set ::asynchio::pending [llength $handles]
+    ::asynchio::waitForCallbacks
+    set results {}
+    foreach h $handles {
+        if {$::asynchio::completions($h) ne {{shared 0 200}} ||
+                $::asynchio::stream($h) ne [::tclcurl::test::negotiation_payload]} {
+            error "incomplete download for $h"
+        }
+        lappend results $::asynchio::progress($h)
+    }
+    set results
+} -cleanup {
+    $m cleanup
+    foreach h $handles {$h cleanup}
+    unset -nocomplain ::asynchio::completions ::asynchio::stream ::asynchio::progress
+} -result {{slow-chunked-data 0 256} {slow-sized-data 256 256}}
 
 cleanupTests

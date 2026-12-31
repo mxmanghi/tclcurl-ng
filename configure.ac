@@ -427,5 +427,5 @@ AC_SUBST([CURRENT_DATE])
 # which require substituting th AC variables in.  Include these here.
 #--------------------------------------------------------------------
 
-AC_CONFIG_FILES([Makefile pkgIndex.tcl tests/tcl_conf.tcl doc/tclcurl.n.md doc/tclcurl_share.n.md doc/tclcurl_multi.n.md doc/tclcurl-callbacks.n.md])
+AC_CONFIG_FILES([Makefile pkgIndex.tcl tests/tcl_conf.tcl doc/tclcurl.n.md doc/tclcurl_share.n.md doc/tclcurl_multi.n.md doc/tclcurl_multi_asynchio.n.md doc/tclcurl-callbacks.n.md])
 AC_OUTPUT

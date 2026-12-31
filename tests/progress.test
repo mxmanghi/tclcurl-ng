@@ -150,4 +150,28 @@ test progress-1.5 {-progressproc can pause and resume a transfer} -constraints h
     }
 } -result [list 0 200 1 1 1 1 192]
 
+test progress-1.6 {a TclOO progress prefix survives duplication and a failed replacement} \
+        -constraints unix -body {
+    set observer [oo::object new]
+    oo::objdefine $observer method record {label total now upTotal upNow} {
+        set ::tclcurl::test::sample [list $label $now $upTotal $upNow]
+    }
+    set label {request 1; [literal] $value}
+    set source [file normalize [info script]]
+    set h [curl::init]
+    $h configure -url "file://$source" -bodyvar ::tclcurl::test::payload \
+        -noprogress 0 -progressproc [list $observer record $label]
+    set copy [$h duphandle]
+    $h configure -progressproc {}
+    $h cleanup
+    set invalid [catch {$copy configure -progressproc "\{"}]
+    set rc [$copy perform]
+    set expected [list $label [file size $source] 0 0]
+    list $invalid $rc [expr {$::tclcurl::test::sample eq $expected}]
+} -cleanup {
+    $copy cleanup
+    $observer destroy
+    unset -nocomplain ::tclcurl::test::sample ::tclcurl::test::payload
+} -result {1 0 1}
+
 cleanupTests

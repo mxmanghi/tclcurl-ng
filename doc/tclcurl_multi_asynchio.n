@@ -1,0 +1,505 @@
+.\" -*- mode: troff; coding: utf-8 -*-
+.TH "tclcurl_multi_asynchio" "n" "31 December 2026" "TclCurl 8.1.0" "TclCurl Multi Interface"
+.SH NAME
+.LP
+tclcurl_multi_asynchio - Run concurrent TclCurl transfers from the Tcl event loop
+.SH SYNOPSIS
+.LP
+.EX
+curl::multiinit
+multiHandle configure -eventloop boolean
+multiHandle configure -completionproc commandPrefix
+easyHandle configure -writeproc commandPrefix
+easyHandle configure -noprogress 0 -progressproc commandPrefix
+easyHandle configure -completionproc commandPrefix
+multiHandle addhandle easyHandle
+multiHandle getinfo
+multiHandle removehandle easyHandle
+multiHandle cleanup
+.EE
+.SH INTRODUCTION
+.LP
+Single multi handles let a Tcl application transfer several files
+concurrently. While waiting for a server to send data, an application
+may also need to redraw a window, read another connection or service a
+timer. How long it can afford to wait depends on all these activities and
+that why a new asynchronous interface to multi transfer was developed
+in order to overcome some limitation of the old one, which was still
+experimental.
+.PP
+TclCurl\(cqs traditional \f(CRauto\fR command already lets a script start
+transfers and return to the Tcl event loop. It installs an extra event
+source that waits separately for activity on libcurl\(cqs sockets. During
+that wait, other Tcl events can be delayed.
+.PP
+The \fB-eventloop\fR option lets Tcl\(cqs \fBnotifier\fR watch libcurl\(cqs
+sockets alongside the application\(cqs other file descriptors. Tcl can
+then decide how long to wait using both libcurl\(cqs next deadline and
+the application\(cqs own timers.
+.PP
+The manual interface and \f(CRauto\fR share the default setting,
+\fB-eventloop 0\fR. Set \fB-eventloop 1\fR to use the notifier directly.
+.TS
+tab(|) expand allbox;
+lb lb lb lb
+ l l l l.
+T{
+Transfer status
+T}|T{
+Manual
+T}|T{
+Legacy \f(CRauto\fR
+T}|T{
+\f(CR-eventloop 1\fR
+T}
+T{
+Progress
+T}|T{
+\f(CRperform\fR
+T}|T{
+TclCurl event
+T}|T{
+Tcl notifier
+T}
+T{
+Readiness
+T}|T{
+\f(CRactive\fR
+T}|T{
+\f(CRselect()\fR
+T}|T{
+File handlers
+T}
+T{
+Timeout
+T}|T{
+On \f(CRperform\fR
+T}|T{
+Each pass
+T}|T{
+Tcl timer
+T}
+T{
+Final command
+T}|T{
+None
+T}|T{
+\f(CR-command\fR
+T}|T{
+None
+T}
+.TE
+.PP
+\fBTransfer status legend\fR
+.IP "\(bu" 3
+\fBProgress\fR identifies what prompts libcurl to advance transfers.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\fBReadiness\fR shows how TclCurl detects when a socket can be read
+or written.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\fBTimeout\fR shows when libcurl checks its deadlines. For \f(CRauto\fR,
+each pass means one check by TclCurl\(cqs event source.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\fBFinal command\fR indicates whether the script can specify a command
+to run once the entire group of transfers has finished.
+.LP
+All three modes use the same easy handles and completion queue.
+They differ in how they use Tcl\(cqs event loop and which platforms
+they support.
+.TS
+tab(|) expand allbox;
+lb lb lb lb
+ l l l l.
+T{
+Properties
+T}|T{
+Manual
+T}|T{
+Legacy \f(CRauto\fR
+T}|T{
+\f(CR-eventloop 1\fR
+T}
+T{
+Extra source
+T}|T{
+No
+T}|T{
+Yes
+T}|T{
+No
+T}
+T{
+Results
+T}|T{
+\f(CRgetinfo\fR
+T}|T{
+\f(CRgetinfo\fR
+T}|T{
+Callback/queue
+T}
+T{
+Platforms
+T}|T{
+Unix, Windows
+T}|T{
+Unix, Windows
+T}|T{
+Unix
+T}
+.TE
+.PP
+\fBProperties legend\fR
+.IP "\(bu" 3
+\fBExtra source\fR indicates whether TclCurl installs its own event
+source in addition to Tcl\(cqs built-in file and timer handlers.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\fBResults\fR shows how to receive each transfer\(cqs result. With
+\fB-eventloop 1\fR, choose \fB-completionproc\fR or read the queue
+with \f(CRgetinfo\fR.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+\fBPlatforms\fR lists the systems where each mode is available. For a
+limitation of \f(CRactive\fR and \f(CRauto\fR on Windows, see \fBPLATFORM SUPPORT
+AND LIMITATIONS\fR.
+.SH THE TRADITIONAL MULTI INTERFACE
+.LP
+\fBManual operation\fR
+.PP
+The application adds configured easy handles to the multi handle and
+calls \f(CR$multi perform\fR to start the transfers. Each subsequent call
+advances the transfers that are ready for I/O. Between calls, the script
+can use \f(CR$multi active\fR to wait for socket activity. It must call
+\f(CRperform\fR again even if the wait times out, so that libcurl can process
+expired deadlines.
+.PP
+\fBAutomatic operation\fR
+.PP
+After adding the easy handles, the script calls \f(CR$multi auto\fR to let
+TclCurl take over this loop. TclCurl installs a Tcl event source and
+advances the transfers once before returning to the script.
+The source asks Tcl to return immediately from its normal
+wait, then makes its own \f(CRselect()\fR call on libcurl\(cqs sockets. That call
+can wait for up to one second. While transfers are running, the source
+queues a Tcl event to advance them after each successful check, including
+a timeout.
+.PP
+Consider a Tk application with an animation due to update in 20 ms.
+If the server is silent and TclCurl is waiting in \f(CRselect()\fR, the
+animation may have to wait for that call to return. The extra wait
+only takes libcurl\(cqs sockets into account.
+.SH THE TCL NOTIFIER AND LIBCURL
+.LP
+With \fB-eventloop 1\fR, TclCurl uses libcurl\(cqs socket and timer callbacks
+to tell Tcl what to watch.
+.IP "\(bu" 3
+When libcurl requests notification that a socket is readable or
+writable, TclCurl registers a Tcl file handler for that descriptor.
+It updates or removes the handler as libcurl\(cqs needs change.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+When libcurl supplies a deadline, TclCurl sets a Tcl timer for the
+multi handle. A new deadline replaces the previous one. Libcurl can
+also withdraw the timer when it has no pending deadline.
+.if n \
+.sp -1
+.if t \
+.sp -0.25v
+.IP "\(bu" 3
+When a socket becomes ready or the timer expires, TclCurl calls
+\f(CRcurl_multi_socket_action()\fR. Libcurl performs the I/O, advances the
+affected transfers and reports any changes to its requirements.
+.LP
+In the Tk example, Tcl can now wake in time for the animation even if
+no socket becomes ready. It can also service a libcurl timeout while
+the server remains silent. TclCurl needs no separate event source or
+\f(CRselect()\fR call. Libcurl retains ownership of the sockets, so the script
+has no Tcl channels to open, read or close for them.
+.SH CHOOSING THE TRANSFER MECHANISM
+.LP
+\fB-eventloop 0\fR preserves the behaviour of existing scripts. Adding an
+easy handle leaves it waiting for the application to call \f(CRperform\fR or
+\f(CRauto\fR. Simply entering \f(CRvwait\fR or returning to the Tk main loop will
+leave the transfer pending. Keep this setting if the script controls
+when to call \f(CRperform\fR or relies on the final command supplied to \f(CRauto\fR.
+.PP
+For a new event-driven application on Unix, \fB-eventloop 1\fR lets Tcl
+schedule transfers alongside the application\(cqs other events. Adding an
+easy handle schedules its first transfer step. The script only needs to
+keep the event loop running and collect the results.
+.PP
+Enabling this behaviour by default would change when existing scripts
+start transfers and would make their calls to \f(CRperform\fR, \f(CRactive\fR and
+\f(CRauto\fR fail. Keeping it optional also preserves a common default on
+Unix and Windows.
+.SH CONFIGURING EVENT-DRIVEN TRANSFERS
+.LP
+The \fB-eventloop\fR option takes a Tcl boolean and applies to one multi
+handle. Call \f(CR$multi configure -eventloop 1\fR \fBbefore\fR the first
+\f(CRaddhandle\fR. Libcurl can request its first timer as soon as the easy
+handle is added, so the callbacks must already be in place. Even a
+zero-delay timer waits until Tcl processes events.
+.PP
+While the option is enabled, \f(CRperform\fR, \f(CRactive\fR and \f(CRauto\fR on this multi
+handle raise Tcl errors. To switch back, remove all easy handles,
+including completed ones, then call \f(CR$multi configure -eventloop 0\fR.
+Changing the setting with any handles attached raises an error.
+.PP
+In a Tk application, return to the main loop. In a \f(CRtclsh\fR script,
+\f(CRvwait\fR lets Tcl service file and timer events while the script waits
+for a variable to change.
+.SH STREAMING A RESPONSE
+.LP
+An easy handle\(cqs \fB-writeproc\fR receives the response body as a series
+of byte arrays. TclCurl appends each array to the command prefix supplied
+by the script. Use \f(CR-writeproc [list receive $easy]\fR to pass the handle
+name as well, so the same procedure can distinguish concurrent transfers.
+.PP
+An HTTP response with chunked transfer encoding is still \fBone
+transfer\fR. With the usual HTTP transfer decoding enabled, libcurl
+removes the chunk framing. A write callback may receive part of a chunk
+or data from several chunks. Its block size and the number of calls
+cannot tell the script when the response is complete.
+.PP
+A transfer can succeed without delivering any body data. It can also
+fail after delivering several blocks. Count bytes in the write callback
+and check the final result separately before treating the data as
+complete.
+.PP
+To monitor each download, set \fB-noprogress\fR to \f(CR0\fR and supply
+\f(CR-progressproc [list progress $easy]\fR. TclCurl appends the four byte
+counts \f(CRdltotal dlnow ultotal ulnow\fR to that prefix. One procedure can
+then track all the handles without creating aliases.
+.PP
+\f(CRdlnow\fR and \f(CRulnow\fR count bytes downloaded and uploaded so far.
+\f(CRdltotal\fR and \f(CRultotal\fR give the expected sizes, or zero when unknown.
+For example, \f(CRdltotal\fR can start at zero and change when the response
+headers arrive. Calculate \f(CR100.0 * $dlnow / $dltotal\fR only when
+\f(CRdltotal\fR is positive. For a chunked response it can stay zero
+throughout the transfer. Use \fB-completionproc\fR to detect completion
+in either case.
+.SH TRANSFER COMPLETION
+.LP
+\fBUsing a callback\fR
+.PP
+Set \fB-completionproc\fR to a Tcl command prefix on each easy handle.
+You can also supply a default on the empty multi handle after enabling
+\fB-eventloop\fR. An easy handle\(cqs prefix takes precedence. An empty list
+clears a prefix. Disabling \fB-eventloop\fR discards the multi default.
+.LP
+.EX
+$multi configure -eventloop 1 -completionproc completed
+$easy configure -completionproc [list report \(dqfirst request\(dq]
+.EE
+.PP
+For this easy handle TclCurl calls
+\f(CRreport \(dqfirst request\(dq $multi $easy $result\fR. For an easy handle
+without its own prefix it calls \f(CRcompleted $multi $easy $result\fR.
+TclCurl invokes the chosen command at global scope \fBonce per completed
+transfer\fR, including failures. A chunked response produces the same
+single completion as any other response.
+.PP
+TclCurl calls the command after libcurl has returned to Tcl. At this
+point the easy handle is still attached. The command can inspect the
+transfer, call \f(CR$multi removehandle $easy\fR and reuse or clean up the
+handle. Removal closes transfer files and publishes the body if you
+configured \fB-bodyvar\fR. Errors in the command are reported as Tcl
+background errors.
+.PP
+A zero \f(CRresult\fR means libcurl succeeded. Use \f(CRcurl::easystrerror $result\fR
+for a nonzero result. For HTTP, inspect \f(CR$easy getinfo responsecode\fR
+separately. You can also query \f(CReffectiveurl\fR and \f(CRtotaltime\fR on the
+easy handle.
+.PP
+\fBUsing the traditional completion queue\fR
+.PP
+Choose one way to receive results for all easy handles attached to an
+event-driven multi handle. With callbacks, TclCurl consumes the
+completion messages and \f(CR$multi getinfo\fR raises an error. Adding a
+handle that would mix the two modes also raises an error.
+.PP
+If no completion prefix is set, the script can read one message at a
+time with \f(CRlassign [$multi getinfo] easy done result left\fR. An empty
+queue returns \f(CR{{} 0 0 0}\fR. The last field counts queued messages,
+not outstanding transfers. Read the result before removing the handle.
+See \fBtclcurl_multi(n)\fR for the full queue interface.
+.SH EXAMPLES
+.LP
+\fBThree concurrent streams with per-handle callbacks\fR
+.PP
+Run \f(CRtclsh examples/multi_stream.tcl\fR from the source tree with the
+TclWire test application running. An optional argument sets the base
+URL. The script adds three easy handles to one multi handle. Each
+sends its own label as a URL-encoded \f(CRid\fR query parameter.
+.PP
+The \f(CR/multi-stream\fR route divides a 256-byte fixture into 20 pieces.
+It sends one numbered line per HTTP chunk, 50 ms apart, echoing the
+decoded label on every line. For example, the URL parameter
+\f(CRid=blue%20%2B%20green\fR produces output like this, interleaved with
+the other requests.
+.LP
+.EX
+curl1  id=blue + green part=01/20 data=0123456789ab
+curl1  id=blue + green part=02/20 data=cdef012345678
+\&...
+curl1  blue + green complete (HTTP 200, 20 records)
+.EE
+.PP
+The write and progress prefixes bind the easy handle. Each stream has
+its own line buffer and prints a progress report after at least 256
+more bytes arrive. The completion prefix binds the request label. The
+last completion wakes the script from \f(CRvwait\fR. The 15-second timer
+bounds the wait in case an expected result never arrives.
+.LP
+.EX
+package require TclCurl 8.1
+
+# The total length of a chunked response may be unknown.
+proc progress {easy dltotal dlnow ultotal ulnow} {
+    global nextReport
+    if {$dlnow >= $nextReport($easy)} {
+        puts \(dq$easy  progress $dlnow bytes received\(dq
+        set nextReport($easy) [expr {$dlnow + 256}]
+    }
+}
+
+# A write may split a line or contain several lines.
+proc receive {easy block} {
+    global buffer records
+    append buffer($easy) $block
+    while {[set end [string first \(dq\en\(dq $buffer($easy)]] >= 0} {
+        set line [string range $buffer($easy) 0 $end-1]
+        set buffer($easy) [string range $buffer($easy) $end+1 end]
+        incr records($easy)
+        puts \(dq$easy  $line\(dq
+    }
+}
+
+# TclCurl appends the multi handle, easy handle and final libcurl code.
+proc completed {id multi easy result} {
+    global buffer records pending failed finished
+    set status [$easy getinfo responsecode]
+    if {$result != 0} {
+        puts stderr \(dq$easy  $id failed: [curl::easystrerror $result]\(dq
+        set failed 1
+    } elseif {$status != 200 || $records($easy) != 20 ||
+              $buffer($easy) ne \(dq\(dq} {
+        puts stderr \(dq$easy  $id HTTP $status, $records($easy) records\(dq
+        set failed 1
+    } else {
+        puts \(dq$easy  $id complete (HTTP $status, $records($easy) records)\(dq
+    }
+    $multi removehandle $easy
+    if {[incr pending -1] == 0} {
+        set finished 1
+    }
+}
+
+set base http://127.0.0.1:8990
+if {$argc} {set base [string trimright [lindex $argv 0] /]}
+set failed 0
+set handles {}
+set multi [curl::multiinit]
+try {
+    $multi configure -eventloop 1
+    foreach id {{red team} {blue + green} {black & white}} {
+        set easy [curl::init]
+        lappend handles $easy
+        set buffer($easy) {}
+        set records($easy) 0
+        set nextReport($easy) 256
+        set url \(dq$base/multi-stream?id=[curl::escape $id]\(dq
+        $easy configure -url $url -timeoutms 10000 -noprogress 0 \e
+            -progressproc [list progress $easy] \e
+            -writeproc [list receive $easy] \e
+            -completionproc [list completed $id]
+        $multi addhandle $easy
+        puts \(dq$easy  GET $url\(dq
+    }
+    set pending [llength $handles]
+    set guard [after 15000 {set ::finished 0}]
+    vwait ::finished
+    if {!$finished} {error \(dqTimed out waiting for $pending transfers\(dq}
+} finally {
+    if {[info exists guard]} {after cancel $guard}
+    $multi cleanup
+    foreach easy $handles {$easy cleanup}
+}
+exit $failed
+.EE
+.PP
+\fBOne completion command for several URLs\fR
+.PP
+The script \f(CRexamples/multi_asynchio.tcl\fR accepts arbitrary URLs. It
+registers a shared callback with \f(CR$multi configure -eventloop 1
+-completionproc completed\fR. The callback receives the easy handle
+as its second argument and uses it to look up the byte count for
+that transfer.
+.PP
+Run the script without arguments to compare two downloads of the
+same 256-byte fixture. The test server sends 10 bytes, waits 50 ms
+and sends the remaining 246. With \f(CR/slow-chunked-data\fR, \f(CRdltotal\fR
+stays zero. With \f(CR/slow-sized-data\fR, the server declares
+\f(CRContent-Length: 256\fR, so the progress command can report 3.9% after
+10 bytes and 100% after 256. Buffering can combine both writes into
+one update. The script omits repeated reports of unchanged counters.
+.SH CALLBACKS, CANCELLATION AND CLEANUP
+.LP
+Callbacks run on the Tcl event loop thread. Keep them short. While
+libcurl is calling \fB-writeproc\fR or \fB-progressproc\fR, the multi handle
+is busy and rejects recursive commands. Change the set of transfers from
+\fB-completionproc\fR, which runs after libcurl has returned.
+.PP
+To stop a transfer early, call \f(CR$multi removehandle $easy\fR and remove
+that handle from the application\(cqs count of outstanding transfers.
+Early removal does not deliver a completion callback.
+The multi handle\(cqs \f(CRcancel\fR command is reserved and raises an error in
+TclCurl 8.1.
+.PP
+If libcurl reports a failure of the multi handle itself, TclCurl stops
+watching sockets and timers, reports a Tcl background error and rejects
+further \f(CRaddhandle\fR calls. Clean up the multi handle and create a new one.
+.PP
+\f(CR$multi cleanup\fR cancels the timer, removes socket watches and detaches
+any remaining easy handles. Their Tcl commands remain available for reuse
+or cleanup.
+.SH PLATFORM SUPPORT AND LIMITATIONS
+.LP
+The socket handlers require the Unix notifier. On Windows, enabling
+\fB-eventloop\fR raises a Tcl error.
+.PP
+On Windows, \f(CRactive\fR and \f(CRauto\fR use Winsock\(cqs \f(CRselect()\fR. Libcurl can
+temporarily have no sockets to monitor even while transfers are running.
+When all socket sets are empty, Winsock reports \f(CRWSAEINVAL\fR. In that
+case \f(CRauto\fR queues no event to advance the transfers, so they may stall.
+A script driving the multi handle manually can use a Tcl timer to call
+\f(CRperform\fR again even when there is no socket activity.
+.PP
+All three mechanisms run transfers in the calling thread. Blocking
+operations, including local file transfers, can still delay other
+events. See the \fBBLOCKING\fR section of \fBtclcurl_multi(n)\fR.
+.SH SEE ALSO
+.LP
+tclcurl_multi(n), tclcurl(n), tclcurl-callbacks(n), after(n), vwait(n),
+Tcl_CreateFileHandler(3), curl_multi_socket_action(3)

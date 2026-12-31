@@ -18,9 +18,9 @@ curl::multistrerror errorCode
 ```
 
 ```tcl
-multiHandle addhandle
-multiHandle removehandle
-multiHandle configure
+multiHandle addhandle easyHandle
+multiHandle removehandle easyHandle
+multiHandle configure ?option value ...?
 multiHandle perform
 multiHandle active
 multiHandle getinfo
@@ -37,6 +37,10 @@ of the easy interface. In particular, it is designed to:
   data transfers are driven.
 - Support multiple simultaneous transfers within the same thread.
 - Allow Tk applications to remain responsive while transfers are in progress.
+
+On Unix, you can leave transfers to Tcl's event loop by enabling
+**-eventloop** before adding easy handles. See **tclcurl\_multi\_asynchio(n)**
+for a complete example.
 
 # BLOCKING
 
@@ -106,6 +110,10 @@ Possible return values are:
 `7`
 :   The easy handle is already attached or otherwise busy.
 
+`10`
+:   Adding this handle would mix completion callbacks and manual
+    result collection on the same event-driven multi handle.
+
 # multiHandle removehandle easyHandle
 
 When a transfer is complete, or when you want to stop a transfer before it is
@@ -139,7 +147,17 @@ Possible return values are:
 
 # multiHandle configure
 
-So far the only options are:
+**-eventloop**
+:   Set this boolean option to `1` to let Tcl socket events and timers
+    drive transfers on Unix. The default is `0`. Change it only when no
+    easy handles are attached. The `perform`, `active` and `auto` commands
+    are unavailable while this option is enabled.
+
+**-completionproc**
+:   After enabling **-eventloop**, set a default Tcl command prefix on
+    the empty multi handle. An easy handle can supply its own prefix.
+    TclCurl appends the multi handle, easy handle and transfer result
+    code once per completed transfer. See **tclcurl\_multi\_asynchio(n)**.
 
 **-pipelining**
 :   Pass `1` to enable this option or `0` to disable it. When enabled,
@@ -165,9 +183,8 @@ So far the only options are:
 
 # multiHandle perform
 
-Adding easy handles to the multi stack does not start any transfer. One of the
-main purposes of the multi interface is to let the application drive the
-transfers explicitly. You do this by invoking `perform`.
+In the default mode, adding easy handles to the multi stack does not start
+any transfer. Invoke `perform` to drive the transfers explicitly.
 
 When `perform` is called, TclCurl advances the transfers for the easy handles
 in the multi stack that are currently ready for I/O. As data is sent or
@@ -203,6 +220,9 @@ number of transfers that are currently active.
 The number of active transfers, or `-1` in case of error.
 
 # multiHandle getinfo
+
+This command raises an error when **-completionproc** owns the queue.
+The individual easy handles' `getinfo` commands remain available.
 
 This procedure returns a small amount of information about transfers in the
 multi stack. For more detailed information, use the
@@ -252,4 +272,4 @@ argument.
 
 # SEE ALSO
 
-TclCurl, curl
+tclcurl(n), tclcurl\_multi\_asynchio(n), curl

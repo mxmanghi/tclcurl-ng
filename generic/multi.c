@@ -238,6 +238,23 @@ curlMultiObjCmd (ClientData clientData, Tcl_Interp* interp,
     return result;
 }
 
+/* The queue has one consumer. While handles are attached, either all
+ * transfers have a completion prefix or the script reads getinfo. */
+static Tcl_Obj*
+CompletionPrefix(struct curlMultiObjData* multi, struct curlObjData* easy)
+{
+    if (easy && easy->callbacks && easy->callbacks->completionProc)
+        return easy->callbacks->completionProc;
+    return multi->async ? multi->async->completionProc : NULL;
+}
+
+static int
+UsesCallbacks(struct curlMultiObjData* multi)
+{
+    struct easyHandleList* first = multi->handleListFirst;
+    return multi->async && CompletionPrefix(multi, first ? first->data : NULL) != NULL;
+}
+
 TCLCURL_MULTI_DISPATCH(AddHandle)
 {
     CURLMcode errorCode;
@@ -272,6 +289,11 @@ TCLCURL_MULTI_DISPATCH(Cleanup)
 
 TCLCURL_MULTI_DISPATCH(GetInfo)
 {
+    if (UsesCallbacks(curlMultiData)) {
+        Tcl_SetObjResult(interp, Tcl_NewStringObj(
+                "getinfo is unavailable with -completionproc enabled", -1));
+        return TCL_ERROR;
+    }
     curlMultiGetInfo(interp,curlMultiData);
     return TCL_OK;
 }
@@ -323,6 +345,10 @@ curlAddMultiHandle(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData,Tcl
     if (curlDataPtr == NULL) return CURLM_BAD_EASY_HANDLE;
     if (curlDataPtr->state != TCLCURL_IDLE || curlDataPtr->multiOwner != NULL)
         return CURLM_ADDED_ALREADY;
+    if (curlMultiData->async && curlMultiData->handleListFirst &&
+            UsesCallbacks(curlMultiData) != (CompletionPrefix(curlMultiData, curlDataPtr) != NULL)) {
+        return CURLM_BAD_FUNCTION_ARGUMENT;
+    }
 
     curlDataPtr->state = TCLCURL_PREPARING;
     if (curlOpenFiles(interp,curlDataPtr) || TclCurl_SetPostData(interp,curlDataPtr)) {
@@ -540,6 +566,71 @@ curlMultiDeleteCmd(ClientData clientData) {
     return TCL_OK;
 }
 
+static struct curlObjData*
+FindEasy(struct curlMultiObjData* multi, CURL* handle)
+{
+    struct easyHandleList* entry;
+    for (entry = multi->handleListFirst; entry; entry = entry->next) {
+        if (entry->curl == handle) return entry->data;
+    }
+    return NULL;
+}
+
+/* Publishing the error may run variable traces that delete commands. */
+static void
+PublishReadError(Tcl_Interp* interp, struct curlObjData* data)
+{
+    if (data && data->postData && data->postData->readError && data->errorBuffer) {
+        Tcl_SetVar(interp, data->errorBuffer->varName,
+                data->errorBuffer->buffer, TCL_GLOBAL_ONLY);
+    }
+}
+
+/* Use the short names returned by init for global commands, but preserve
+ * the namespace of commands renamed by the application. */
+static Tcl_Obj*
+HandleName(Tcl_Interp* interp, Tcl_Command token)
+{
+    Tcl_CmdInfo info;
+    if (Tcl_GetCommandInfoFromToken(token, &info) &&
+            info.namespacePtr == Tcl_GetGlobalNamespace(interp)) {
+        return Tcl_NewStringObj(Tcl_GetCommandName(interp, token), -1);
+    }
+    Tcl_Obj* full = Tcl_NewObj();
+    Tcl_GetCommandFullName(interp, token, full);
+    return full;
+}
+
+/* The notifier holds references to the multi and interpreter. Consume one
+ * result at a time: the callback may remove, reuse or destroy any handle. */
+void
+TclCurl_MultiDeliver(struct curlMultiObjData* multi)
+{
+    Tcl_Interp* interp = multi->interp;
+    while (!multi->deletePending && !Tcl_InterpDeleted(interp) && UsesCallbacks(multi)) {
+        int left;
+        CURLMsg* msg = curl_multi_info_read(multi->mcurl, &left);
+        if (!msg) break;
+        if (msg->msg != CURLMSG_DONE) continue;
+        struct curlObjData* easy = FindEasy(multi, msg->easy_handle);
+        if (!easy) continue;
+        CURLcode result = msg->data.result;
+        Tcl_Obj* cmd = Tcl_DuplicateObj(CompletionPrefix(multi, easy));
+        Tcl_IncrRefCount(cmd);
+        Tcl_Preserve(easy);
+        if (result != CURLE_OK) PublishReadError(interp, easy);
+        if (!multi->deletePending && !Tcl_InterpDeleted(interp) && easy->multiOwner == multi) {
+            Tcl_ListObjAppendElement(interp, cmd, HandleName(interp, multi->tcl_cmd_token));
+            Tcl_ListObjAppendElement(interp, cmd, HandleName(interp, easy->tcl_cmd_token));
+            Tcl_ListObjAppendElement(interp, cmd, Tcl_NewIntObj(result));
+            int code = Tcl_EvalObjEx(interp, cmd, TCL_EVAL_GLOBAL);
+            if (code != TCL_OK) Tcl_BackgroundException(interp, code);
+        }
+        Tcl_Release(easy);
+        Tcl_DecrRefCount(cmd);
+    }
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -578,19 +669,7 @@ curlMultiGetInfo(Tcl_Interp* interp,struct curlMultiObjData* curlMultiData) {
         Tcl_ListObjAppendElement(interp,resultPtr,Tcl_NewIntObj(msgLeft));
     }
     if (multiInfo && multiInfo->data.result != CURLE_OK) {
-        struct easyHandleList *entry;
-        for (entry = curlMultiData->handleListFirst; entry; entry = entry->next) {
-            struct curlObjData *data = entry->data;
-            if (data->curl == multiInfo->easy_handle) {
-                if (data->postData && data->postData->readError && data->errorBuffer) {
-                    /* Publish only after libcurl has returned. Variable traces
-                     * may delete commands, so do not use entry afterwards. */
-                    Tcl_SetVar(interp,data->errorBuffer->varName,
-                               data->errorBuffer->buffer,TCL_GLOBAL_ONLY);
-                }
-                break;
-            }
-        }
+        PublishReadError(interp, FindEasy(curlMultiData, multiInfo->easy_handle));
     }
     Tcl_SetObjResult(interp,resultPtr); 
 

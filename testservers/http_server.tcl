@@ -672,6 +672,7 @@ oo::class create ::tclcurl::testserver::http_service {
                     headers {} \
                     transfer_encoding chunked]
             }
+            /slow-sized-data -
             /slow-chunked-data {
                 set body [::tclcurl::test::negotiation_payload]
                 return [dict create \
@@ -679,7 +680,7 @@ oo::class create ::tclcurl::testserver::http_service {
                     reason OK \
                     body {} \
                     headers {} \
-                    transfer_encoding chunked \
+                    transfer_encoding [expr {$path eq "/slow-chunked-data" ? "chunked" : ""}] \
                     stream_chunks [list \
                         [list 0 [string range $body 0 9]] \
                         [list 50 [string range $body 10 end]]]]

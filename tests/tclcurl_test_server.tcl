@@ -274,14 +274,38 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                         transfer_encoding chunked \
                         stream_chunks $stream_chunks]
                 }
+                /multi-stream {
+                    # Send one numbered record per chunk. Keep a client-supplied
+                    # identifier on one line even if it contains escaped CR/LF.
+                    set id [my escape_response_value [$request query_parameter id anonymous]]
+                    set fixture [::tclwire::negotiation_payload]
+                    set stream_chunks {}
+                    for {set i 0} {$i < 20} {incr i} {
+                        set first [expr {$i * [string length $fixture] / 20}]
+                        set last [expr {($i + 1) * [string length $fixture] / 20 - 1}]
+                        set record [format "id=%s part=%02d/20 data=%s\n" \
+                            $id [expr {$i + 1}] [string range $fixture $first $last]]
+                        lappend stream_chunks [list 50 $record]
+                    }
+                    return [dict create status 200 reason OK body {} \
+                        headers [list "Content-Type: text/plain; charset=utf-8"] \
+                        transfer_encoding chunked stream_chunks $stream_chunks]
+                }
+                /slow-sized-data -
                 /slow-chunked-data {
                     set body [::tclwire::negotiation_payload]
-                    return [dict create \
+                    set response [dict create \
                         status 200 reason OK body {} headers {} \
-                        transfer_encoding chunked \
                         stream_chunks [list \
                             [list 0 [string range $body 0 9]] \
                             [list 50 [string range $body 10 end]]]]
+                    if {$path eq "/slow-sized-data"} {
+                        dict set response body_mode binary
+                        dict set response download_length [string length $body]
+                    } else {
+                        dict set response transfer_encoding chunked
+                    }
+                    return $response
                 }
                 /slow-body-1 {
                     set body [::tclwire::negotiation_payload]
@@ -345,11 +369,18 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
             if {[dict exists $response transfer_encoding] &&
                     [dict get $response transfer_encoding] eq "chunked"} {
                 lappend headers "Transfer-Encoding: chunked"
+            } elseif {[dict exists $response download_length]} {
+                lappend headers "Content-Length: [dict get $response download_length]"
             }
 
             ::tclwire::io response $status $reason $headers $body_mode $encoding
 
             if {[$request method] eq "HEAD"} {
+                # no_body would discard the explicit Content-Length.
+                if {[dict exists $response download_length]} {return}
+                if {![llength [info commands ::tclwire::http::no_body]]} {
+                    package require tclwire::http::application::io 0.1
+                }
                 ::tclwire::http::no_body
                 return
             }
@@ -358,16 +389,44 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                 ::tclwire::io out [dict get $response body] $body_mode
             }
             if {[dict exists $response stream_chunks]} {
-                foreach chunk [dict get $response stream_chunks] {
-                    lassign $chunk delay_ms data
-                    if {$delay_ms > 0} {
-                        after $delay_ms
+                set writer {}
+                if {[dict exists $response download_length]} {
+                    set writer [my open_download [dict get $response download_length]]
+                }
+                try {
+                    foreach chunk [dict get $response stream_chunks] {
+                        lassign $chunk delay_ms data
+                        if {$delay_ms > 0} {after $delay_ms}
+                        if {$writer ne {}} {
+                            puts -nonewline $writer $data
+                        } else {
+                            ::tclwire::io out $data $body_mode
+                            ::tclwire::io flush
+                        }
                     }
-                    ::tclwire::io out $data $body_mode
-                    ::tclwire::io flush
+                } finally {
+                    if {$writer ne {}} {close $writer}
                 }
             }
             return
+        }
+
+        # TclWire buffers non-chunked output. Delegate the read end of a
+        # pipe so the connection can send each part as it becomes available.
+        method open_download {length} {
+            lassign [chan pipe] source writer
+            try {
+                chan configure $writer -translation binary -buffering none
+                ::tclwire::io download [dict create channel $source length $length]
+            } on error {message options} {
+                catch {close $source}
+                close $writer
+                # Older TclWire releases use -encoding binary, removed in
+                # Tcl 9. Fall back to buffered output if handoff failed here.
+                if {[string match {unknown encoding "binary"*} $message]} {return {}}
+                return -options $options $message
+            }
+            return $writer
         }
 
         method response_body_mode {response} {
@@ -672,7 +731,7 @@ if {[info commands ::tclwire::CTestApplication] eq {}} {
                     "Content-Type: multipart/byteranges; boundary=$boundary"]]
         }
 
-        unexport basic_auth_response oauth_check_token_response byte_range_response emit_response \
+        unexport open_download basic_auth_response oauth_check_token_response byte_range_response emit_response \
             escape_response_value multipart_inspection_lines multipart_part_body \
             multipart_part_storage read_binary_file redirect_response request_body \
             response_body_mode safe_response_key \

@@ -9,6 +9,7 @@
 /* One timer per multi handle. A single socket may serve several transfers. */
 struct TclCurlAsync {
     Tcl_TimerToken timer;
+    Tcl_Obj* completionProc;
     int timeoutPending;
     int failed;
     Tcl_HashTable sockets;
@@ -20,6 +21,7 @@ int TclCurl_AsyncCancel(Tcl_Interp*, struct curlMultiObjData*, Tcl_Obj*);
 void TclCurl_AsyncStop(struct curlMultiObjData*);
 void TclCurl_AsyncResume(struct curlMultiObjData*);
 void TclCurl_MultiDriveDone(struct curlMultiObjData*);
+void TclCurl_MultiDeliver(struct curlMultiObjData*);
 void TclCurl_MultiStopAuto(struct curlMultiObjData*);
 
 #ifndef _WIN32

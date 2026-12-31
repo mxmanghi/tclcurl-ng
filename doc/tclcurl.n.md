@@ -172,14 +172,19 @@ default with **curlHandle reset**.
 # CALLBACK OPTIONS
 
 **-writeproc**
-:   Sets a Tcl procedure that TclCurl invokes whenever received data is
-    available to be handled. The callback procedure must have a single
-    argument. When the procedure is invoked, that argument refers to the
-    contents of a data buffer managed by libcurl.
+:   Sets a Tcl command prefix. TclCurl appends a byte array containing
+    the received data each time it invokes the command.
 
     NOTE: The amount of data passed on each invocation is not fixed. The
     callback may be invoked with an empty buffer, or with a buffer containing
     a large amount of data.
+
+**-completionproc**
+:   For transfers on a multi handle with **-eventloop 1**, set a command
+    prefix to invoke once when this transfer succeeds or fails. TclCurl
+    appends the multi handle, easy handle and libcurl result code.
+    An empty list restores the multi handle's default. See
+    **tclcurl\_multi\_asynchio(n)** for examples.
 
 **-file**
 :   File in which the transferred data will be saved.
@@ -194,21 +199,24 @@ default with **curlHandle reset**.
 :   File from which the data will be transferred.
 
 **-progressproc**
-:   Name of the Tcl procedure that TclCurl invokes at regular intervals during
-    an operation, roughly once per second or more often, whether or not data is
-    currently being transferred. Unknown or unused argument values passed to
-    the callback are set to zero. For example, if you only download data, the
-    upload size remains `0`. The procedure must have the following prototype:
+:   A Tcl command prefix to invoke at global scope during a transfer.
+    Set **-noprogress** to `0` to enable it. TclCurl appends four byte
+    counts in order, `dltotal dlnow ultotal ulnow`. These give the total
+    download size, bytes downloaded, total upload size and bytes uploaded.
+    An unknown or unused count is zero.
 
-    **proc ProgressCallback {dltotal dlnow ultotal ulnow}**
+    A procedure name alone still receives exactly four arguments.
+    To identify the transfer, use `-progressproc [list progress $easy]`
+    with a procedure taking `{easy dltotal dlnow ultotal ulnow}`. A TclOO
+    method can be supplied as `[list $object progress]`. Use `list` to
+    quote a command name containing spaces or other list syntax.
 
-    For this option to work, you must set the **-noprogress** option to `0`.
-    Setting this option to the empty string restores the original progress
-    function.
+    An empty list clears the callback. Resetting or cleaning up the
+    handle releases its prefix. A duplicate inherits the prefix, including
+    any bound arguments. Rebind the handle name on the copy if needed.
 
-    If you transfer data with the multi interface, this procedure will not be
-    called during periods of idleness unless you call the appropriate procedure
-    that performs transfers.
+    With the multi interface, libcurl reports progress when transfers
+    are driven. The same byte counts may be reported more than once.
 
     You can pause and resume a transfer from within this procedure using the
     **pause** and **resume** commands.

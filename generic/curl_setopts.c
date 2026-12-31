@@ -443,6 +443,7 @@ static int TCLCURL_OPT_HANDLER(TclCurl_HandleBodyVar)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleProgressProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleCancelTransVarName)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleWriteProc)
+static int TCLCURL_OPT_HANDLER(TclCurl_HandleCompletionProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleReadProc)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleHttpVersion)
 static int TCLCURL_OPT_HANDLER(TclCurl_HandleDebugProc)
@@ -951,22 +952,24 @@ static int
 TclCurl_HandleProgressProc(TclCurlOptsArgs* args)
 {
     CURL* curlHandle = args->curlData->curl;
+    TclCurlCallbacks* callbacks = tclcurl_callbacks_get(args->curlData);
+    Tcl_Obj* prefix = NULL;
+    CURLcode code = CURLE_OK;
 
-    tclcurl_string_set(&tclcurl_callbacks_get(args->curlData)->progressProc, Tcl_GetString(args->objv));
-    if (strcmp(args->curlData->callbacks->progressProc,"")) {
-        if (curl_easy_setopt(curlHandle,CURLOPT_XFERINFOFUNCTION,
-                curlProgressCallback)) {
-            return TCL_ERROR;
-        }
-        if (curl_easy_setopt(curlHandle,CURLOPT_XFERINFODATA,
-                args->curlData)) {
-            return TCL_ERROR;
-        }
-    } else {
-        if (curl_easy_setopt(curlHandle,CURLOPT_XFERINFOFUNCTION,NULL)) {
-            return TCL_ERROR;
-        }
+    if (TclCurl_SetCallbackPrefix(args->interp, &prefix, args->objv) != TCL_OK)
+        return TCL_ERROR;
+    if (prefix)
+        code = curl_easy_setopt(curlHandle, CURLOPT_XFERINFODATA, args->curlData);
+    if (code == CURLE_OK)
+        code = curl_easy_setopt(curlHandle, CURLOPT_XFERINFOFUNCTION,
+                prefix ? curlProgressCallback : NULL);
+    if (code != CURLE_OK) {
+        if (prefix) Tcl_DecrRefCount(prefix);
+        Tcl_SetObjResult(args->interp, Tcl_NewStringObj(curl_easy_strerror(code), -1));
+        return TCL_ERROR;
     }
+    if (callbacks->progressProc) Tcl_DecrRefCount(callbacks->progressProc);
+    callbacks->progressProc = prefix;
     return TCL_OK;
 }
 
@@ -974,6 +977,25 @@ static int
 TclCurl_HandleCancelTransVarName(TclCurlOptsArgs* args)
 {
     return tclcurl_cancel_set(args->curlData, Tcl_GetString(args->objv));
+}
+
+/* An empty list clears the prefix. Validate before replacing the old one. */
+int
+TclCurl_SetCallbackPrefix(Tcl_Interp* interp, Tcl_Obj** slot, Tcl_Obj* value)
+{
+    Tcl_Size length;
+    if (Tcl_ListObjLength(interp, value, &length) != TCL_OK) return TCL_ERROR;
+    if (length) Tcl_IncrRefCount(value);
+    if (*slot) Tcl_DecrRefCount(*slot);
+    *slot = length ? value : NULL;
+    return TCL_OK;
+}
+
+static int
+TclCurl_HandleCompletionProc(TclCurlOptsArgs* args)
+{
+    TclCurlCallbacks* callbacks = tclcurl_callbacks_get(args->curlData);
+    return TclCurl_SetCallbackPrefix(args->interp, &callbacks->completionProc, args->objv);
 }
 
 static int

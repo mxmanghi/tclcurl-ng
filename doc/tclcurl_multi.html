@@ -13,9 +13,9 @@
 <pre><code class="language-tcl">curl::multiinit
 curl::multistrerror errorCode
 </code></pre>
-<pre><code class="language-tcl">multiHandle addhandle
-multiHandle removehandle
-multiHandle configure
+<pre><code class="language-tcl">multiHandle addhandle easyHandle
+multiHandle removehandle easyHandle
+multiHandle configure ?option value ...?
 multiHandle perform
 multiHandle active
 multiHandle getinfo
@@ -31,6 +31,9 @@ data transfers are driven.</li>
 <li>Support multiple simultaneous transfers within the same thread.</li>
 <li>Allow Tk applications to remain responsive while transfers are in progress.</li>
 </ul>
+<p>On Unix, you can leave transfers to Tcl&#8217;s event loop by enabling
+<strong>-eventloop</strong> before adding easy handles. See <strong>tclcurl_multi_asynchio(n)</strong>
+for a complete example.</p>
 <h1 id="blocking">BLOCKING</h1>
 <p>Some operations still use blocking code even when the multi interface is used.
 You should be aware of the following current limitations:</p>
@@ -94,6 +97,11 @@ an error. Schedule membership changes after the callback returns.</p>
 <dd>
   The easy handle is already attached or otherwise busy.
 </dd>
+<dt><code>10</code></dt>
+<dd>
+  Adding this handle would mix completion callbacks and manual
+result collection on the same event-driven multi handle.
+</dd>
 </dl>
 <h1 id="multihandle-removehandle-easyhandle">multiHandle removehandle easyHandle</h1>
 <p>When a transfer is complete, or when you want to stop a transfer before it is
@@ -129,8 +137,21 @@ transfer.</p>
 </dd>
 </dl>
 <h1 id="multihandle-configure">multiHandle configure</h1>
-<p>So far the only options are:</p>
 <dl>
+<dt><strong>-eventloop</strong></dt>
+<dd>
+<p>  Set this boolean option to <code>1</code> to let Tcl socket events and timers
+drive transfers on Unix. The default is <code>0</code>. Change it only when no
+easy handles are attached. The <code>perform</code>, <code>active</code> and <code>auto</code> commands
+are unavailable while this option is enabled.</p>
+</dd>
+<dt><strong>-completionproc</strong></dt>
+<dd>
+<p>  After enabling <strong>-eventloop</strong>, set a default Tcl command prefix on
+the empty multi handle. An easy handle can supply its own prefix.
+TclCurl appends the multi handle, easy handle and transfer result
+code once per completed transfer. See <strong>tclcurl_multi_asynchio(n)</strong>.</p>
+</dd>
 <dt><strong>-pipelining</strong></dt>
 <dd>
 <p>Pass <code>1</code> to enable this option or <code>0</code> to disable it. When enabled,
@@ -154,9 +175,8 @@ use the easy handle&#8217;s own <code>maxconnects</code> option instead.</p>
 </dd>
 </dl>
 <h1 id="multihandle-perform">multiHandle perform</h1>
-<p>Adding easy handles to the multi stack does not start any transfer. One of the
-main purposes of the multi interface is to let the application drive the
-transfers explicitly. You do this by invoking <code>perform</code>.</p>
+<p>In the default mode, adding easy handles to the multi stack does not start
+any transfer. Invoke <code>perform</code> to drive the transfers explicitly.</p>
 <p>When <code>perform</code> is called, TclCurl advances the transfers for the easy handles
 in the multi stack that are currently ready for I&#47;O. As data is sent or
 received, TclCurl may invoke the callbacks configured on the individual easy
@@ -182,6 +202,8 @@ number of transfers that are currently active.</p>
 <p><strong>RETURN VALUE</strong></p>
 <p>The number of active transfers, or <code>-1</code> in case of error.</p>
 <h1 id="multihandle-getinfo">multiHandle getinfo</h1>
+<p>This command raises an error when <strong>-completionproc</strong> owns the queue.
+The individual easy handles&#8217; <code>getinfo</code> commands remain available.</p>
 <p>This procedure returns a small amount of information about transfers in the
 multi stack. For more detailed information, use the
 <code>getinfo</code> command on the individual easy handles.</p>
@@ -216,6 +238,6 @@ transferred files may not be complete.</p>
 <p>This procedure returns a string describing the error code passed in the
 argument.</p>
 <h1 id="see-also">SEE ALSO</h1>
-<p>TclCurl, curl</p>
+<p>tclcurl(n), tclcurl_multi_asynchio(n), curl</p>
 </body>
 </html>

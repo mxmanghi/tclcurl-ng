@@ -848,8 +848,7 @@ curlProgressCallback(void* clientData,curl_off_t dltotal,curl_off_t dlnow,
 
     if (tclcurl_cancel_requested(curlData->cancel)) return -1;
 
-    tclProcPtr = Tcl_NewListObj(0, 0);
-    Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewStringObj(curlData->callbacks->progressProc, -1));
+    tclProcPtr = Tcl_DuplicateObj(curlData->callbacks->progressProc);
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)dltotal));
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)dlnow));
     Tcl_ListObjAppendElement(curlData->interp, tclProcPtr, Tcl_NewWideIntObj((Tcl_WideInt)ultotal));
@@ -1317,12 +1316,15 @@ tclcurl_callbacks_copy(const TclCurlCallbacks* source)
 
     if (!source) return NULL;
     copy = (TclCurlCallbacks *)Tcl_Alloc(sizeof(*copy));
-    copy->progressProc = curlstrdup(source->progressProc);
+    copy->progressProc = source->progressProc;
+    if (copy->progressProc) Tcl_IncrRefCount(copy->progressProc);
     copy->writeProc = curlstrdup(source->writeProc);
     copy->readProc = curlstrdup(source->readProc);
     copy->debugProc = curlstrdup(source->debugProc);
     copy->sshkeycallProc = curlstrdup(source->sshkeycallProc);
     copy->command = curlstrdup(source->command);
+    copy->completionProc = source->completionProc;
+    if (copy->completionProc) Tcl_IncrRefCount(copy->completionProc);
     return copy;
 }
 
@@ -1330,12 +1332,13 @@ static void
 tclcurl_callbacks_free(TclCurlCallbacks* data)
 {
     if (!data) return;
-    Tcl_Free(data->progressProc);
+    if (data->progressProc) Tcl_DecrRefCount(data->progressProc);
     Tcl_Free(data->writeProc);
     Tcl_Free(data->readProc);
     Tcl_Free(data->debugProc);
     Tcl_Free(data->sshkeycallProc);
     Tcl_Free(data->command);
+    if (data->completionProc) Tcl_DecrRefCount(data->completionProc);
     Tcl_Free((char *)data);
 }
 

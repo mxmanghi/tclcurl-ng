@@ -1,13 +1,14 @@
 # tclcurl-ng 8.1.0 release notes
 
-Draft for `master` at `b09bf77` (31 December 2026), covering changes since
-[8.0.4](ChangeLog), released 8 November 2026.
+Changes since [8.0.4](ChangeLog), released 8 November 2026.
 
 TclCurl 8.1.0 lets applications build nested MIME messages, stream individual
 parts from Tcl, and drive concurrent transfers through the Unix Tcl event
-loop. It adds OAuth 2.0 bearer authentication, public-key pinning and
-in-memory client credentials. It also fixes redirect protocol selection
-and makes transfer ownership explicit when handles are copied or reused.
+loop. Applications can track progress by easy handle and receive a
+callback when each transfer finishes. This release adds OAuth 2.0 bearer
+authentication, public-key pinning and in-memory client credentials.
+It also fixes redirect protocol selection and makes transfer ownership
+explicit when handles are copied or reused.
 
 ## Upgrading from 8.0.4
 
@@ -16,7 +17,8 @@ and makes transfer ownership explicit when handles are copied or reused.
 | A system or bundled libcurl | Use **libcurl 7.85.0 or later**. The previous configure check targeted 7.21.7. Check the headers, library and `curl-config` used by the build. |
 | `--enable-deprecated-code=7.56` | Remove `7.56` or `v7.56` from the list. The old form API has been removed, including from `all`. Use the MIME-backed `-httppost` interface. |
 | Easy handles in a multi transfer | Call `$multi removehandle $easy` before reconfiguring, duplicating, resetting, directly performing or cleaning up the easy handle. This applies even after completion. |
-| Transfer callbacks that modify a multi handle | Schedule those operations after the callback returns. Recursive multi commands now raise errors. |
+| Progress callbacks | A procedure name still receives four byte counts. TclCurl now interprets `-progressproc` as a Tcl command prefix. Quote a literal command name containing whitespace or Tcl list syntax with `[list $name]`. |
+| Callbacks that modify a multi handle | The multi handle rejects recursive commands during libcurl callbacks such as `-writeproc` and `-progressproc`. Defer changes until libcurl returns. In event-loop mode, you can make them directly in `-completionproc`. |
 | Separate protocol lists for requests and redirects | Review both lists. The fix to `-redirprotocols` changes the effective restrictions for scripts affected by the previous bug. |
 | Recovery after a malformed MIME part | Rebuild the entire POST body before retrying. A configuration failure clears previously queued parts too. |
 
@@ -24,8 +26,8 @@ and makes transfer ownership explicit when handles are copied or reused.
 
 ### Build nested messages with `-httppost`
 
-Each `-httppost` appends one root part. Two new attributes extend the
-existing text, binary buffer and file sources.
+Each `-httppost` appends one root part. Two new attributes control the
+structure and encoding of the message.
 
 - **`subparts`** accepts an ordered list of child descriptions, each using
   the same attribute/value syntax as a root part. Nesting can extend 64
@@ -119,28 +121,65 @@ seekable byte-array implementations.
 
 ### Unix event-loop integration
 
-On Unix, enable **`-eventloop 1`** on an empty multi handle before adding
-transfers. Tcl file handlers watch socket readiness and Tcl timers service
-libcurl deadlines. The first wakeup is deferred until Tcl processes events.
-Applications can continue servicing a GUI or other Tcl events without
-calling `perform` repeatedly.
+The default **`-eventloop 0`** preserves manual operation and the existing
+`auto` command on Unix and Windows. On Unix, **`-eventloop 1`** lets Tcl's
+notifier watch libcurl sockets and deadlines alongside the application's
+other event sources. This avoids the separate `select()` wait used by
+`auto`, which can delay GUI updates and timers.
 
-1. Create a multi handle with `curl::multiinit` and call
-   `$multi configure -eventloop 1`.
-2. Add configured easy handles with `$multi addhandle $easy` and run the
-   Tcl event loop.
-3. Check `$multi getinfo` for completion messages. An empty first element
-   means there is no queued result. Read the transfer result before
-   removing the corresponding easy handle.
-4. Remove all easy handles before switching back with
-   `$multi configure -eventloop 0`.
+Enable the option on an empty multi handle, add the easy handles and run
+the Tcl event loop. TclCurl starts the transfers when Tcl processes
+events. While this mode is active, the multi handle rejects `perform`,
+`active` and `auto`. Remove all handles before switching modes. See the
+[asynchronous multi manual](doc/tclcurl_multi_asynchio.n.md) for a
+comparison of all three modes and their platform restrictions.
 
-While enabled, this mode rejects `perform`, `active` and `auto` on the
-multi handle. Cleanup cancels timers and removes socket watches.
-Windows builds retain the existing multi interface. The new driver requires
-a Unix notifier. **`-completionproc` and the multi `cancel` command are
-reserved and return errors in this release.** Use `removehandle` to stop
-an individual transfer outside a callback.
+### Per-transfer completion
+
+With `-eventloop 1`, choose one way to receive results for the whole multi
+handle.
+
+- **Callbacks.** Set a shared default with
+  `$multi configure -eventloop 1 -completionproc completed` before adding
+  handles. An easy handle's own `-completionproc` overrides that default.
+  You can also give every easy handle its own prefix.
+- **Polling.** Leave all completion prefixes unset and read results with
+  `$multi getinfo` before removing each handle.
+
+TclCurl rejects attempts to mix the two modes. While callbacks consume
+the queue, `$multi getinfo` raises a Tcl error.
+
+TclCurl appends `multi easy result` to the chosen prefix **once per
+completed transfer**, including failures. A chunked response still yields
+one completion. The callback runs after libcurl returns, with the easy
+handle still attached. A zero result means libcurl succeeded. Check
+`$easy getinfo responsecode` separately for the HTTP status, then call
+`$multi removehandle $easy` before reusing or cleaning up the handle.
+Early removal stops the transfer without a completion callback. The
+multi `cancel` command remains reserved.
+
+The [streaming example](examples/multi_stream.tcl) follows three
+concurrent requests through 20 labelled records each, with separate
+write and completion prefixes.
+
+### Progress by easy handle
+
+Use `-noprogress 0 -progressproc [list progress $easy]` to identify each
+transfer without creating Tcl aliases. TclCurl appends the four byte
+counts `dltotal dlnow ultotal ulnow` to the prefix. A duplicate inherits
+the bound arguments, so rebind the handle name on the copy if needed.
+
+The progress callback needs no special return value. A Tcl error in the
+callback aborts the transfer. In event-loop mode, `-completionproc`
+receives result 42 (`CURLE_ABORTED_BY_CALLBACK`). Synchronous
+`$easy perform` raises a Tcl error with the same code as its result.
+
+The [shared completion example](examples/multi_asynchio.tcl) downloads
+the same 256 bytes with and without a `Content-Length` header. Both
+downloads advance `dlnow`. The sized response supplies a `dltotal` of
+256, so the script can display a percentage. The chunked response keeps
+`dltotal` at zero. See the [example instructions](examples/README.md)
+for sample output and a TclWire buffering caveat on Tcl 9.
 
 ### Ownership and cleanup
 
@@ -152,8 +191,9 @@ an individual transfer outside a callback.
   raise errors. `getinfo`, `pause` and `resume` remain available.
 - Deleting a Tcl handle command inside a callback defers destruction until
   libcurl returns. Deleting an attached easy command safely removes its
-  membership. Multi cleanup releases attached handles for reuse and
-  removes pending automatic-transfer events.
+  membership. Multi cleanup releases attached handles for reuse, cancels
+  timers, removes socket watches and discards pending automatic-transfer
+  events.
 - Failed transfer preparation releases partially opened files and returns
   the easy handle to an idle state so the application can correct the
   configuration and retry.
@@ -241,8 +281,8 @@ the implications of each flag.
 - The [README](README.md) consolidates Unix and Windows build instructions,
   including the Visual C++ and `nmake` workflow. Obsolete packaging files
   and separate Windows instructions have been retired.
-- The new callback manual joins the generated man pages and HTML
-  documentation. The easy and [multi](doc/tclcurl_multi.n.md) manuals
+- The new MIME callback and asynchronous multi manuals are available
+  as man pages and HTML. The easy and [multi](doc/tclcurl_multi.n.md) manuals
   describe handle ownership and reuse. Historical scripts, including
   the multi examples, now live under [examples/legacy](examples/legacy).
 - The test harness identifies native and TclWire servers through
@@ -250,5 +290,6 @@ the implications of each flag.
   New coverage includes bearer token issuance and rejection, public-key
   matches and mismatches, nested and encoded multipart bodies, reader
   rewind and pause, concurrent uploads, cancellation, duplication,
-  callback deletion, file recovery, socket readiness and timeouts.
+  callback deletion, file recovery, socket readiness, timeouts,
+  per-transfer completion and progress with known and unknown sizes.
   See [test setup](tests/TESTING.md) for local services and credentials.

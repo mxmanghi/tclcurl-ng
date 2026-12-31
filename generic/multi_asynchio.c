@@ -66,9 +66,11 @@ TclCurl_AsyncAction(struct curlMultiObjData* multi, curl_socket_t fd, int events
     } while (code == CURLM_CALL_MULTI_PERFORM);
     TclCurl_MultiDriveDone(multi);
 
-    /* Leave per-transfer messages in libcurl for the existing getinfo
-     * command until we implement deferred completion delivery. */
-    if (code != CURLM_OK && !multi->deletePending) {
+    /* A completion may remove handles or delete the multi. Run it only
+     * after libcurl has returned and the busy guard has been lifted. */
+    if (code == CURLM_OK) {
+        TclCurl_MultiDeliver(multi);
+    } else if (!multi->deletePending) {
         multi->async->failed = 1;
         StopWatching(multi);
         Tcl_SetObjResult(interp, Tcl_NewStringObj(curl_multi_strerror(code), -1));
@@ -118,6 +120,7 @@ TclCurl_AsyncStop(struct curlMultiObjData* multi)
 #ifndef _WIN32
     if (!multi->async) return;
     if (!multi->async->failed) StopWatching(multi);
+    if (multi->async->completionProc) Tcl_DecrRefCount(multi->async->completionProc);
     Tcl_DeleteHashTable(&multi->async->sockets);
     Tcl_Free((char*)multi->async);
     multi->async = NULL;
@@ -133,8 +136,12 @@ TclCurl_AsyncConfigure(Tcl_Interp* interp, struct curlMultiObjData* multi,
     int enabled;
     (void)option;
     if (index == TCLCURL_MULTI_CONFIG_COMPLETIONPROC) {
-        Tcl_SetObjResult(interp, Tcl_NewStringObj("-completionproc is not implemented yet", -1));
-        return TCL_ERROR;
+        if (!multi->async || multi->handleListFirst) {
+            Tcl_SetObjResult(interp, Tcl_NewStringObj(
+                    "set -completionproc on an empty multi handle with -eventloop enabled", -1));
+            return TCL_ERROR;
+        }
+        return TclCurl_SetCallbackPrefix(interp, &multi->async->completionProc, value);
     }
     if (Tcl_GetBooleanFromObj(interp, value, &enabled) != TCL_OK) return TCL_ERROR;
     if (enabled == (multi->async != NULL)) return TCL_OK;

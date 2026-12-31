@@ -70,12 +70,13 @@ typedef struct TclCurlCancel {
 } TclCurlCancel;
 
 typedef struct TclCurlCallbacks {
-    char*   progressProc;
+    Tcl_Obj* progressProc;
     char*   writeProc;
     char*   readProc;
     char*   debugProc;
     char*   sshkeycallProc;
     char*   command;
+    Tcl_Obj* completionProc;
 } TclCurlCallbacks;
 
 typedef struct TclCurlWildcard {
@@ -240,6 +241,7 @@ int curlMultiStringError (ClientData clientData, Tcl_Interp* interp,
 /* */
 
 int               TclCurl_SetOpts(Tcl_Interp* interp, struct curlObjData* curlData,Tcl_Obj* const objv,int tableIndex);
+int TclCurl_SetCallbackPrefix(Tcl_Interp* interp, Tcl_Obj** slot, Tcl_Obj* value);
 unsigned long int TclCurl_BuildProtocolMask(Tcl_Interp* interp, Tcl_Obj** protocols,Tcl_Size protocols_c);
 long              TclCurl_FTPClearCommandChannelOpt(Tcl_Interp* interp,Tcl_Obj* opt_o);
 long              TclCurl_FTPSSLMethod(Tcl_Interp* interp,Tcl_Obj* ssl_method_o);

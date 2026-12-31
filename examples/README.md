@@ -58,6 +58,84 @@ If the request succeeds, the TclCurl return code is `0`, the HTTP response
 code is `200`, and the downloaded body contains the HTML manual page served by
 the local test server.
 
+# Streaming concurrent transfers on Unix
+
+The [labelled stream example](multi_stream.tcl) adds three easy handles
+to one multi handle. From the TclCurl project root, start the HTTP
+service in one terminal and run the example in a second terminal. These
+commands assume a neighbouring TclWire checkout and a TclCurl build
+for the same Tcl version as `tclsh`.
+
+```sh
+tclsh ../tclwire/tcl/tclwire.tcl --config tests/tclwire.toml --startservers http
+```
+
+```sh
+TCLLIBPATH="$PWD" tclsh examples/multi_stream.tcl
+```
+
+Pass a base URL as the first argument to use another port. Each handle
+requests `/multi-stream?id=...` with a different URL-encoded label.
+TclWire echoes the decoded label on each of 20 numbered records. For
+example, a request with `id=blue%20%2B%20green` produces lines like these.
+
+```text
+curl1  id=blue + green part=01/20 data=0123456789ab
+curl1  id=blue + green part=02/20 data=cdef012345678
+...
+curl1  blue + green complete (HTTP 200, 20 records)
+```
+
+The handles can interleave. Each `-writeproc` collects complete lines
+from incoming bytes. With `-progressproc [list progress $easy]`, one
+procedure reports each handle's download progress in bytes even when
+the total size is unknown. Each `-completionproc` receives the final
+result, checks the response and removes its easy handle. The last
+callback wakes the script from `vwait`.
+
+## Using a shared completion callback
+
+Run the [asynchronous multi example](multi_asynchio.tcl) with the local
+test server running, or supply your own URLs.
+
+```sh
+TCLLIBPATH="$PWD" tclsh examples/multi_asynchio.tcl
+TCLLIBPATH="$PWD" tclsh examples/multi_asynchio.tcl \
+    http://127.0.0.1:8990/slow-chunked-data \
+    http://127.0.0.1:8990/slow-sized-data
+```
+
+The first command starts three pairs of downloads and one request for
+`/server-info`. The second runs a single pair. Both routes send the same
+256 bytes in two writes, 50 ms apart. Only `/slow-sized-data` declares
+the size in a `Content-Length` header. Compare the progress lines for
+the two handles after the first 10 bytes and at the end.
+
+```text
+curl0 dltotal = 0 dlnow = 10 ultotal = 0 ulnow = 0
+curl1 dltotal = 256 dlnow = 10 ultotal = 0 ulnow = 0 (3.9%)
+curl0 dltotal = 0 dlnow = 256 ultotal = 0 ulnow = 0
+curl1 dltotal = 256 dlnow = 256 ultotal = 0 ulnow = 0 (100.0%)
+```
+
+The order and number of progress reports can vary. TclWire versions
+that still use `-encoding binary` for channel downloads buffer the
+sized response under Tcl 9, so the first percentage may be 100%.
+To see intermediate progress with those versions, run the server
+under Tcl 8.6. The client can still use Tcl 9.
+
+```sh
+tclsh8.6 ../tclwire/tcl/tclwire.tcl --config tests/tclwire.toml --startservers http
+```
+
+Follow each handle name from `start` to one `complete` line. If a
+transfer fails, the script reports its libcurl error, waits for the
+remaining results and exits with status 1.
+
+This script sets `-completionproc completed` once on the multi handle.
+See the [asynchronous multi manual](../doc/tclcurl_multi_asynchio.n.md)
+for details on per-handle overrides and completion delivery.
+
 # Running the URL-Encoded GET Example
 
 The file `examples/http_urlencoded.tcl` shows how to build a query string for

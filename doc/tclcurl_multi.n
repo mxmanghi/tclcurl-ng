@@ -11,9 +11,9 @@ curl::multistrerror errorCode
 .EE
 .LP
 .EX
-multiHandle addhandle
-multiHandle removehandle
-multiHandle configure
+multiHandle addhandle easyHandle
+multiHandle removehandle easyHandle
+multiHandle configure ?option value ...?
 multiHandle perform
 multiHandle active
 multiHandle getinfo
@@ -39,6 +39,10 @@ Support multiple simultaneous transfers within the same thread.
 .sp -0.25v
 .IP "\(bu" 3
 Allow Tk applications to remain responsive while transfers are in progress.
+.LP
+On Unix, you can leave transfers to Tcl\(cqs event loop by enabling
+\fB-eventloop\fR before adding easy handles. See \fBtclcurl_multi_asynchio(n)\fR
+for a complete example.
 .SH BLOCKING
 .LP
 Some operations still use blocking code even when the multi interface is used.
@@ -134,6 +138,10 @@ Transfer preparation or an internal operation failed.
 .TP 3
 \f(CR7\fR
 The easy handle is already attached or otherwise busy.
+.TP 3
+\f(CR10\fR
+Adding this handle would mix completion callbacks and manual
+result collection on the same event-driven multi handle.
 .SH multiHandle removehandle easyHandle
 .LP
 When a transfer is complete, or when you want to stop a transfer before it is
@@ -165,8 +173,18 @@ Out of memory.
 \f(CR4\fR
 You found a bug in TclCurl.
 .SH multiHandle configure
-.LP
-So far the only options are:
+.TP 3
+\fB-eventloop\fR
+Set this boolean option to \f(CR1\fR to let Tcl socket events and timers
+drive transfers on Unix. The default is \f(CR0\fR. Change it only when no
+easy handles are attached. The \f(CRperform\fR, \f(CRactive\fR and \f(CRauto\fR commands
+are unavailable while this option is enabled.
+.TP 3
+\fB-completionproc\fR
+After enabling \fB-eventloop\fR, set a default Tcl command prefix on
+the empty multi handle. An easy handle can supply its own prefix.
+TclCurl appends the multi handle, easy handle and transfer result
+code once per completed transfer. See \fBtclcurl_multi_asynchio(n)\fR.
 .TP 3
 \fB-pipelining\fR
 Pass \f(CR1\fR to enable this option or \f(CR0\fR to disable it. When enabled,
@@ -191,9 +209,8 @@ This option applies only to multi handles. When using the easy interface,
 use the easy handle\(cqs own \f(CRmaxconnects\fR option instead.
 .SH multiHandle perform
 .LP
-Adding easy handles to the multi stack does not start any transfer. One of the
-main purposes of the multi interface is to let the application drive the
-transfers explicitly. You do this by invoking \f(CRperform\fR.
+In the default mode, adding easy handles to the multi stack does not start
+any transfer. Invoke \f(CRperform\fR to drive the transfers explicitly.
 .PP
 When \f(CRperform\fR is called, TclCurl advances the transfers for the easy handles
 in the multi stack that are currently ready for I/O. As data is sent or
@@ -228,6 +245,9 @@ number of transfers that are currently active.
 The number of active transfers, or \f(CR-1\fR in case of error.
 .SH multiHandle getinfo
 .LP
+This command raises an error when \fB-completionproc\fR owns the queue.
+The individual easy handles\(cq \f(CRgetinfo\fR commands remain available.
+.PP
 This procedure returns a small amount of information about transfers in the
 multi stack. For more detailed information, use the
 \f(CRgetinfo\fR command on the individual easy handles.
@@ -287,4 +307,4 @@ This procedure returns a string describing the error code passed in the
 argument.
 .SH SEE ALSO
 .LP
-TclCurl, curl
+tclcurl(n), tclcurl_multi_asynchio(n), curl
